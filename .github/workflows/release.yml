@@ -29,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.2.2
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v4.2.0
         with:
           node-version: 22
           cache: 'npm'
@@ -43,7 +43,7 @@ jobs:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
-        uses: swatinem/rust-cache@v2
+        uses: swatinem/rust-cache@v2.7.7
         with:
           workspaces: './src-tauri -> target'
 
@@ -74,6 +74,7 @@ jobs:
             if (Test-Path "$gstRoot\lib\gio\modules") {
               Copy-Item -Path "$gstRoot\lib\gio\modules\*.dll" -Destination "src-tauri\gstreamer\gio\modules\" -Force
             }
+            Remove-Item -Path "src-tauri\gstreamer\plugins\gsttensordecoders.dll", "src-tauri\gstreamer\plugins\gstanalyticsoverlay.dll", "src-tauri\gstreamer\plugins\gstburn.dll", "src-tauri\gstreamer\plugins\gstrsanalytics.dll", "src-tauri\gstreamer\plugins\gstpython.dll" -ErrorAction SilentlyContinue
           }
 
       - name: Install Linux dependencies

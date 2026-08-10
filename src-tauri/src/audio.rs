@@ -190,6 +190,8 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                             clock_is_playing = false;
                         }
                         set_state_safe(&playbin, gstreamer::State::Paused, &app_handle);
+                        #[cfg(target_os = "windows")]
+                        crate::taskbar::taskbar_windows::update_playback_state(&app_handle, false);
                     }
                     AudioCommand::Resume => {
                         println!("GStreamer: Resuming at {:?}", clock_base_position);
@@ -199,6 +201,8 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                         let position = gstreamer::ClockTime::from_nseconds(clock_base_position.as_nanos() as u64);
                         let flags = gstreamer::SeekFlags::FLUSH | gstreamer::SeekFlags::KEY_UNIT;
                         let _ = playbin.seek_simple(flags, position);
+                        #[cfg(target_os = "windows")]
+                        crate::taskbar::taskbar_windows::update_playback_state(&app_handle, true);
                     }
                     AudioCommand::Seek(duration) => {
                         println!("GStreamer: Seeking to {:?}", duration);

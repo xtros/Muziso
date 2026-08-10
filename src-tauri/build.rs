@@ -29,9 +29,22 @@ fn main() {
                 // We need target/release/ (3 levels up)
                 let out_path = std::path::PathBuf::from(&out_dir);
                 if let Some(target_dir) = out_path.ancestors().nth(3) {
-                    let gstpython = target_dir.join("gstreamer").join("plugins").join("gstpython.dll");
-                    if gstpython.exists() {
-                        let _ = std::fs::remove_file(gstpython);
+                    let bad_plugins = [
+                        "gsttensordecoders.dll",
+                        "gstanalyticsoverlay.dll",
+                        "gstburn.dll",
+                        "gstrsanalytics.dll",
+                        "gstpython.dll",
+                    ];
+                    for bad_plugin in &bad_plugins {
+                        let p1 = target_dir.join("gstreamer").join("plugins").join(bad_plugin);
+                        if p1.exists() {
+                            let _ = std::fs::remove_file(p1);
+                        }
+                        let p2 = target_dir.join("plugins").join(bad_plugin);
+                        if p2.exists() {
+                            let _ = std::fs::remove_file(p2);
+                        }
                     }
                     if let Ok(entries) = std::fs::read_dir(gst_bin) {
                         for entry in entries.flatten() {

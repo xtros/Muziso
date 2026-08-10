@@ -10,11 +10,12 @@ pub mod taskbar_windows {
         THBF_ENABLED, THB_FLAGS, THB_ICON, THB_TOOLTIP,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateIconIndirect, ICONINFO, WM_COMMAND,
+        CreateIconIndirect, DestroyIcon, ICONINFO, WM_COMMAND,
     };
 
     static APP_HANDLE: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
     static IS_PLAYING: AtomicBool = AtomicBool::new(false);
+    static BUTTONS_ADDED: AtomicBool = AtomicBool::new(false);
 
     const BTN_LIKE: u32 = 100;
     const BTN_PREV: u32 = 101;
@@ -87,30 +88,30 @@ pub mod taskbar_windows {
             if taskbar.HrInit().is_ok() {
                 // Button 0: Plus (Like / Add)
                 let icon_like = create_rgba_icon(16, 16, |x, y| {
-                    (x == 7 || x == 8) && (y >= 2 && y <= 13) || (y == 7 || y == 8) && (x >= 2 && x <= 13)
+                    (x >= 7 && x <= 8 && y >= 3 && y <= 12) || (y >= 7 && y <= 8 && x >= 3 && x <= 12)
                 });
 
                 // Button 1: Prev (|<)
                 let icon_prev = create_rgba_icon(16, 16, |x, y| {
-                    (x >= 2 && x <= 3 && y >= 2 && y <= 13) || (x >= 4 && x <= 12 && (y >= (14 - x) && y <= x))
+                    (x >= 3 && x <= 4 && y >= 3 && y <= 12) || (x >= 6 && x <= 12 && y >= (3 + (12 - x) / 2) && y <= (12 - (12 - x) / 2))
                 });
 
                 // Button 2: Play or Pause
                 let icon_play = if is_playing {
                     // Pause (||)
                     create_rgba_icon(16, 16, |x, y| {
-                        ((x >= 4 && x <= 6) || (x >= 9 && x <= 11)) && (y >= 2 && y <= 13)
+                        ((x >= 4 && x <= 6) || (x >= 9 && x <= 11)) && (y >= 3 && y <= 12)
                     })
                 } else {
                     // Play (>)
                     create_rgba_icon(16, 16, |x, y| {
-                        x >= 3 && x <= 13 && (y >= (15 - x) && y <= x)
+                        x >= 4 && x <= 12 && (y >= (3 + (x - 4) / 2) && y <= (12 - (x - 4) / 2))
                     })
                 };
 
                 // Button 3: Next (>|)
                 let icon_next = create_rgba_icon(16, 16, |x, y| {
-                    (x >= 12 && x <= 13 && y >= 2 && y <= 13) || (x >= 3 && x <= 11 && (y >= x && y <= (15 - x)))
+                    (x >= 11 && x <= 12 && y >= 3 && y <= 12) || (x >= 3 && x <= 9 && y >= (3 + (x - 3) / 2) && y <= (12 - (x - 3) / 2))
                 });
 
                 let buttons = [
@@ -148,11 +149,21 @@ pub mod taskbar_windows {
                     },
                 ];
 
-                // Try AddFirst, if already added update
-                let res = taskbar.ThumbBarAddButtons(hwnd, &buttons);
-                if res.is_err() {
+                if !BUTTONS_ADDED.load(Ordering::Relaxed) {
+                    let res = taskbar.ThumbBarAddButtons(hwnd, &buttons);
+                    if res.is_ok() {
+                        BUTTONS_ADDED.store(true, Ordering::Relaxed);
+                    } else {
+                        let _ = taskbar.ThumbBarUpdateButtons(hwnd, &buttons);
+                    }
+                } else {
                     let _ = taskbar.ThumbBarUpdateButtons(hwnd, &buttons);
                 }
+
+                let _ = DestroyIcon(icon_like);
+                let _ = DestroyIcon(icon_prev);
+                let _ = DestroyIcon(icon_play);
+                let _ = DestroyIcon(icon_next);
             }
         }
     }
@@ -164,6 +175,8 @@ pub mod taskbar_windows {
         buf[..len].copy_from_slice(&utf16[..len]);
         buf
     }
+
+    static LAST_CLICK_TIME: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
     unsafe extern "system" fn subclass_proc(
         hwnd: windows::Win32::Foundation::HWND,
@@ -179,21 +192,29 @@ pub mod taskbar_windows {
             
             // 0x1800 is THBN_CLICKED
             if cmd == 0x1800 || cmd == 0 {
-                if let Some(app) = APP_HANDLE.get() {
-                    match btn_id {
-                        BTN_LIKE => {
-                            let _ = app.emit("taskbar-like", ());
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                let last = LAST_CLICK_TIME.load(Ordering::Relaxed);
+                if now_ms.saturating_sub(last) >= 250 {
+                    LAST_CLICK_TIME.store(now_ms, Ordering::Relaxed);
+                    if let Some(app) = APP_HANDLE.get() {
+                        match btn_id {
+                            BTN_LIKE => {
+                                let _ = app.emit("taskbar-like", ());
+                            }
+                            BTN_PREV => {
+                                let _ = app.emit("shortcut-prev", ());
+                            }
+                            BTN_PLAY => {
+                                let _ = app.emit("shortcut-play-pause", ());
+                            }
+                            BTN_NEXT => {
+                                let _ = app.emit("shortcut-next", ());
+                            }
+                            _ => {}
                         }
-                        BTN_PREV => {
-                            let _ = app.emit("shortcut-prev", ());
-                        }
-                        BTN_PLAY => {
-                            let _ = app.emit("shortcut-play-pause", ());
-                        }
-                        BTN_NEXT => {
-                            let _ = app.emit("shortcut-next", ());
-                        }
-                        _ => {}
                     }
                 }
             }

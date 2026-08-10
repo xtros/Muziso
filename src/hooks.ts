@@ -325,22 +325,6 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
                 console.error('Audio error:', event.payload);
             });
 
-            // Global Shortcuts
-            unlistenPlayPause = await listen('shortcut-play-pause', () => {
-                setIsPlaying(prev => {
-                    if (prev) invoke('pause_audio');
-                    else invoke('resume_audio');
-                    return !prev;
-                });
-            });
-            unlistenNext = await listen('shortcut-next', () => {
-                const tr = getTracks();
-                playNext(tr);
-            });
-            unlistenPrev = await listen('shortcut-prev', () => {
-                const tr = getTracks();
-                playPrev(tr);
-            });
         };
 
         setupListeners();
@@ -350,9 +334,6 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
             if (unlistenPlaying) unlistenPlaying();
             if (unlistenEnded) unlistenEnded();
             if (unlistenError) unlistenError();
-            if (unlistenPlayPause) unlistenPlayPause();
-            if (unlistenNext) unlistenNext();
-            if (unlistenPrev) unlistenPrev();
         };
     }, []);
 

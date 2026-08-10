@@ -85,6 +85,23 @@ fn main() {
             }
         }
 
+        // Clean up known incompatible or broken plugin DLLs before GStreamer initializes
+        if let Some(ref plugins_dir) = found_gst_plugins {
+            let bad_plugins = [
+                "gsttensordecoders.dll",
+                "gstanalyticsoverlay.dll",
+                "gstburn.dll",
+                "gstrsanalytics.dll",
+                "gstpython.dll",
+            ];
+            for bad_plugin in &bad_plugins {
+                let bad_path = plugins_dir.join(bad_plugin);
+                if bad_path.exists() {
+                    let _ = std::fs::remove_file(&bad_path);
+                }
+            }
+        }
+
         unsafe {
             SetDefaultDllDirectories(
                 LOAD_LIBRARY_SEARCH_DEFAULT_DIRS

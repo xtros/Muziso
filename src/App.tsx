@@ -8,7 +8,6 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, LogicalSize, LogicalPosition } from "@tauri-apps/api/window";
-import { check } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import logoImg from "./assets/logo.png";
 
@@ -274,7 +273,7 @@ const AVATAR_GRADIENTS = [
 ];
 
 function getInitials(name: string): string {
-  if (!name || !name.trim()) return 'J';
+  if (!name || !name.trim()) return '';
   return name.trim().charAt(0).toUpperCase();
 }
 
@@ -641,7 +640,7 @@ const SongContextMenu = memo(({
             }}
           >
             {/* Track info header */}
-            <div className="px-3 py-2.5 flex items-center gap-2.5 border-b border-white/8">
+            <div className="px-4 py-3 flex items-center gap-3 border-b border-white/10">
               <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 bg-zinc-800">
                 {track.artwork_url
                   ? <img src={track.artwork_url} className="w-full h-full object-cover" alt="" />
@@ -990,45 +989,8 @@ function App() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
   const [showNotificationsMenu, setShowNotificationsMenu] = useState(false);
-  const [isUpdating, setIsUpdating] = useState<boolean>(false);
+  const headerMenuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const checkForAppUpdate = async () => {
-      try {
-        console.log("Checking for app update via Tauri plugin-updater...");
-        const update = await check();
-        console.log("Tauri update check result:", update);
-        if (update && update.available) {
-          setUpdateInfo(update);
-          return;
-        }
-      } catch (err) {
-        console.warn("Tauri updater check skipped or failed:", err);
-      }
-
-      // Direct fallback check against latest.json Gist (ensures dev testing always triggers)
-      try {
-        const gistRes = await fetch(
-          "https://gist.githubusercontent.com/xtros/53b5965cc67d39cd7f721c714ade0309/raw/latest.json",
-          { cache: "no-store" }
-        );
-        if (gistRes.ok) {
-          const latestData = await gistRes.json();
-          if (latestData && latestData.version && latestData.version !== "0.1.2") {
-            setUpdateInfo({
-              version: latestData.version,
-              body: latestData.notes || `Muziso v${latestData.version} is available!`,
-              date: latestData.pub_date,
-            });
-          }
-        }
-      } catch (e) {
-        console.debug("Direct latest.json fetch skipped:", e);
-      }
-    };
-
-    checkForAppUpdate();
-  }, []);
   const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem('muziso_read_notifications');
@@ -1136,6 +1098,95 @@ function App() {
   const [externalPlaylistLoading, setExternalPlaylistLoading] = useState<boolean>(false);
   const [prevTab, setPrevTab] = useState<'listen' | 'browse'>('listen');
 
+  // Full Navigation History Stack for Back (<) and Forward (>) header buttons
+  const [navHistory, setNavHistory] = useState<Array<{
+    tab: 'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist';
+    selectedPlaylistId?: string | null;
+    selectedExternalPlaylist?: NewsPlaylist | null;
+    externalPlaylistTracks?: any[];
+  }>>([
+    { tab: 'listen', selectedPlaylistId: null, selectedExternalPlaylist: null, externalPlaylistTracks: [] }
+  ]);
+  const [historyIndex, setHistoryIndex] = useState<number>(0);
+  const isNavigatingHistory = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isNavigatingHistory.current) return;
+
+    const currentState = {
+      tab: activeTab,
+      selectedPlaylistId,
+      selectedExternalPlaylist,
+      externalPlaylistTracks
+    };
+
+    setNavHistory(prev => {
+      const currentAtPos = prev[historyIndex];
+      if (
+        currentAtPos &&
+        currentAtPos.tab === currentState.tab &&
+        currentAtPos.selectedPlaylistId === currentState.selectedPlaylistId &&
+        currentAtPos.selectedExternalPlaylist?.id === currentState.selectedExternalPlaylist?.id
+      ) {
+        return prev;
+      }
+      const updated = [...prev.slice(0, historyIndex + 1), currentState];
+      setHistoryIndex(updated.length - 1);
+      return updated;
+    });
+  }, [activeTab, selectedPlaylistId, selectedExternalPlaylist]);
+
+  const canGoBack = historyIndex > 0;
+  const canGoForward = historyIndex < navHistory.length - 1;
+
+  const goBack = () => {
+    if (!canGoBack) return;
+    const targetIdx = historyIndex - 1;
+    const targetState = navHistory[targetIdx];
+    if (!targetState) return;
+
+    isNavigatingHistory.current = true;
+    setHistoryIndex(targetIdx);
+    setActiveTab(targetState.tab);
+    if (targetState.selectedPlaylistId !== undefined) {
+      setSelectedPlaylistId(targetState.selectedPlaylistId);
+    }
+    if (targetState.selectedExternalPlaylist !== undefined) {
+      setSelectedExternalPlaylist(targetState.selectedExternalPlaylist);
+    }
+    if (targetState.externalPlaylistTracks !== undefined) {
+      setExternalPlaylistTracks(targetState.externalPlaylistTracks);
+    }
+
+    setTimeout(() => {
+      isNavigatingHistory.current = false;
+    }, 50);
+  };
+
+  const goForward = () => {
+    if (!canGoForward) return;
+    const targetIdx = historyIndex + 1;
+    const targetState = navHistory[targetIdx];
+    if (!targetState) return;
+
+    isNavigatingHistory.current = true;
+    setHistoryIndex(targetIdx);
+    setActiveTab(targetState.tab);
+    if (targetState.selectedPlaylistId !== undefined) {
+      setSelectedPlaylistId(targetState.selectedPlaylistId);
+    }
+    if (targetState.selectedExternalPlaylist !== undefined) {
+      setSelectedExternalPlaylist(targetState.selectedExternalPlaylist);
+    }
+    if (targetState.externalPlaylistTracks !== undefined) {
+      setExternalPlaylistTracks(targetState.externalPlaylistTracks);
+    }
+
+    setTimeout(() => {
+      isNavigatingHistory.current = false;
+    }, 50);
+  };
+
   const handleOpenExternalPlaylist = async (playlist: NewsPlaylist) => {
     if (activeTab === 'listen' || activeTab === 'browse') {
       setPrevTab(activeTab);
@@ -1193,8 +1244,8 @@ function App() {
     return saved ? JSON.parse(saved) : false;
   });
   const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    const saved = localStorage.getItem('muziso_view_mode');
-    return (saved as 'grid' | 'list') || 'grid';
+    const saved = localStorage.getItem('muziso_view_mode_v2');
+    return (saved as 'grid' | 'list') || 'list';
   });
   // User Profile & Account state
   const [userProfile, setUserProfile] = useState<UserProfile>(() => {
@@ -1208,6 +1259,21 @@ function App() {
 
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setShowNotificationsMenu(false);
+        setShowProfileMenu(false);
+      }
+    };
+    if (showNotificationsMenu || showProfileMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showNotificationsMenu, showProfileMenu]);
 
   const [editName, setEditName] = useState(userProfile.name);
   const [editEmail, setEditEmail] = useState(userProfile.email || '');
@@ -1223,7 +1289,6 @@ function App() {
   };
 
   const [_isSearchFocused, setIsSearchFocused] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<{ version: string, date?: string, body?: string, releaseUrl?: string } | null>(null);
   const [streamError, setStreamError] = useState<{ message: string, trackTitle?: string, trackArtist?: string, source?: string, previewUrl?: string } | null>(null);
 
   // Repeat & Shuffle state
@@ -1265,7 +1330,7 @@ function App() {
   }, [autoLoopLiked]);
 
   useEffect(() => {
-    localStorage.setItem('muziso_view_mode', viewMode);
+    localStorage.setItem('muziso_view_mode_v2', viewMode);
   }, [viewMode]);
 
   useEffect(() => {
@@ -2047,30 +2112,7 @@ function App() {
       return;
     }
 
-    // 2. Check if we have smart autoplay recommendations for individually played tracks
-    const isIndividualSelection = !externalTrack || 
-      externalTrack.playbackContext === 'search' || 
-      externalTrack.playbackContext === 'recent' || 
-      externalTrack.playbackContext === 'autoplay';
 
-    if (isIndividualSelection && autoplayRecommendations.length > 0) {
-      const nextRec = autoplayRecommendations[0];
-      setAutoplayRecommendations(prev => prev.slice(1));
-      
-      if (nextRec.source === 'local') {
-        playTrack(nextRec.filepath);
-      } else {
-        handleStreamExternalAudio(
-          { ...nextRec, stream_url: getTrackPlaybackUrl(nextRec) },
-          'autoplay',
-          false
-        );
-      }
-      if (nextRec.artwork_url) {
-        setCoverArt(nextRec.artwork_url);
-      }
-      return;
-    }
 
     if (externalTrack) {
       const isLikedContext = externalTrack.playbackContext === 'liked';
@@ -2145,73 +2187,15 @@ function App() {
     }
   }, [repeatMode, queue, externalTrack, likedTracks, searchResults, externalPlaylistTracks, isShuffle, shuffledNextTrack, originalPlaylistTracks, originalPlaylistContext, autoLoopLiked, tracks, currentTrackPath, seek, streamExternalAudio, playNext, playTrack, autoplayRecommendations, setAutoplayRecommendations]);
 
-  const fetchAutoplayRecommendations = useCallback(async (track: any) => {
-    if (!track) return;
-    setIsFetchingAutoplay(true);
-    try {
-      if (track.source === 'local') {
-        const cleanArtist = track.artist?.toLowerCase() || '';
-        const cleanAlbum = track.album?.toLowerCase() || '';
-        const localRelated = tracks.filter(t => 
-          t.filepath !== track.filepath && 
-          ((cleanArtist && t.artist?.toLowerCase().includes(cleanArtist)) || 
-           (cleanAlbum && t.album?.toLowerCase().includes(cleanAlbum)))
-        );
-        if (localRelated.length > 0) {
-          setAutoplayRecommendations(localRelated.map(t => ({
-            id: t.filepath,
-            title: t.title || t.filepath.split(/[/\\]/).pop() || 'Local Track',
-            artist: t.artist || 'Local Library',
-            artwork_url: track.artwork_url || undefined,
-            source: 'local',
-            filepath: t.filepath,
-            playbackContext: 'autoplay'
-          })));
-          setIsFetchingAutoplay(false);
-          return;
-        }
-      }
-
-      const cleanAlbum = track.album?.toLowerCase() || '';
-      const isSingle = cleanAlbum.includes('single') || cleanAlbum.includes('ep') || cleanAlbum.includes('soundtrack') || cleanAlbum.length < 3;
-      const query = (!isSingle && track.album) ? track.album : track.artist;
-      const source = track.source || 'spotify';
-      
-      console.log(`[Autoplay] Fetching related songs for: "${track.title}" using query: "${query}" (source: ${source})`);
-      const results = await invoke<any[]>('search_external', {
-        query,
-        source: source === 'local' ? 'spotify' : source,
-        page: 0
-      });
-      
-      const filtered = results.filter(t => t.id !== track.id && t.title?.toLowerCase() !== track.title?.toLowerCase());
-      
-      setAutoplayRecommendations(filtered.map(t => ({
-        ...t,
-        playbackContext: 'autoplay'
-      })));
-    } catch (err) {
-      console.error("[Autoplay] Failed to fetch recommendations:", err);
-    } finally {
-      setIsFetchingAutoplay(false);
-    }
-  }, [tracks]);
+  const fetchAutoplayRecommendations = useCallback(async (_track: any) => {
+    // Autoplay feature disabled for now
+    setAutoplayRecommendations([]);
+    setIsFetchingAutoplay(false);
+  }, []);
 
   const getAutoplayTrack = useCallback(() => {
     if (repeatMode === 'one' && playerTrack) {
       return playerTrack;
-    }
-
-    const isIndividualSelection = !externalTrack || 
-      externalTrack.playbackContext === 'search' || 
-      externalTrack.playbackContext === 'recent' || 
-      externalTrack.playbackContext === 'autoplay';
-
-    if (isIndividualSelection && autoplayRecommendations.length > 0) {
-      return {
-        ...autoplayRecommendations[0],
-        playbackContext: 'autoplay'
-      };
     }
 
     if (isShuffle && shuffledNextTrack) {
@@ -2531,35 +2515,94 @@ function App() {
     invoke('update_taskbar_playback_state', { isPlaying }).catch(() => { });
   }, [isPlaying]);
 
-  // Global Hardware Media Key & Taskbar Shortcut Listeners & Audio Error Listener
+  const togglePauseRef = useRef(togglePause);
+  useEffect(() => { togglePauseRef.current = togglePause; }, [togglePause]);
+
+  useEffect(() => { handleNextTrackRef.current = handleNextTrack; }, [handleNextTrack]);
+
+  const handlePrevTrackRef = useRef(handlePrevTrack);
+  useEffect(() => { handlePrevTrackRef.current = handlePrevTrack; }, [handlePrevTrack]);
+
+  const toggleLikeRef = useRef(toggleLike);
+  useEffect(() => { toggleLikeRef.current = toggleLike; }, [toggleLike]);
+
+  const playerTrackRef = useRef(playerTrack);
+  useEffect(() => { playerTrackRef.current = playerTrack; }, [playerTrack]);
+
+  const lyricsDataRef = useRef(lyricsData);
+  useEffect(() => { lyricsDataRef.current = lyricsData; }, [lyricsData]);
+
+  // Global Hardware Media Key & Taskbar Shortcut Listeners & Audio Error Listener (Subscribed ONCE on Mount)
   useEffect(() => {
-    const unsubs: Array<() => void> = [];
+    let unlistenPlayPause: (() => void) | null = null;
+    let unlistenNext: (() => void) | null = null;
+    let unlistenPrev: (() => void) | null = null;
+    let unlistenLike: (() => void) | null = null;
+    let unlistenError: (() => void) | null = null;
+    let isCancelled = false;
+    let lastEventTime = 0;
 
-    listen('shortcut-play-pause', () => togglePause()).then(u => unsubs.push(u));
-    listen('shortcut-next', () => handleNextTrack()).then(u => unsubs.push(u));
-    listen('shortcut-prev', () => handlePrevTrack()).then(u => unsubs.push(u));
-    listen('taskbar-like', () => {
-      if (playerTrack) {
-        toggleLike(playerTrack, lyricsData?.syncedLyrics || lyricsData?.plainLyrics);
-      }
-    }).then(u => unsubs.push(u));
-
-    listen('audio-error', (event: any) => {
-      console.error("Playback error event received:", event.payload);
-      const trackTitle = playerTrack?.title || "Unknown Track";
-      const trackArtist = playerTrack?.artist || "Unknown Artist";
-      setStreamError({
-        message: `Playback failed: ${event.payload}. The track format or link may be invalid.`,
-        trackTitle,
-        trackArtist,
-        source: playerTrack?.source
+    const setupListeners = async () => {
+      const u1 = await listen('shortcut-play-pause', () => {
+        const now = Date.now();
+        if (now - lastEventTime > 300) {
+          lastEventTime = now;
+          if (togglePauseRef.current) togglePauseRef.current();
+        }
       });
-    }).then(u => unsubs.push(u));
+      if (isCancelled) u1(); else unlistenPlayPause = u1;
+
+      const u2 = await listen('shortcut-next', () => {
+        const now = Date.now();
+        if (now - lastEventTime > 300) {
+          lastEventTime = now;
+          if (handleNextTrackRef.current) handleNextTrackRef.current();
+        }
+      });
+      if (isCancelled) u2(); else unlistenNext = u2;
+
+      const u3 = await listen('shortcut-prev', () => {
+        const now = Date.now();
+        if (now - lastEventTime > 300) {
+          lastEventTime = now;
+          if (handlePrevTrackRef.current) handlePrevTrackRef.current();
+        }
+      });
+      if (isCancelled) u3(); else unlistenPrev = u3;
+
+      const u4 = await listen('taskbar-like', () => {
+        const currTrack = playerTrackRef.current;
+        const currLyrics = lyricsDataRef.current;
+        if (toggleLikeRef.current && currTrack) {
+          toggleLikeRef.current(currTrack, currLyrics?.syncedLyrics || currLyrics?.plainLyrics);
+        }
+      });
+      if (isCancelled) u4(); else unlistenLike = u4;
+
+      const u5 = await listen('audio-error', (event: any) => {
+        console.error("Playback error event received:", event.payload);
+        const currTrack = playerTrackRef.current;
+        setStreamError({
+          message: `Playback failed: ${event.payload}. The track format or link may be invalid.`,
+          trackTitle: currTrack?.title || "Unknown Track",
+          trackArtist: currTrack?.artist || "Unknown Artist",
+          source: currTrack?.source
+        });
+      });
+      if (isCancelled) u5(); else unlistenError = u5;
+    };
+
+    setupListeners();
 
     return () => {
-      unsubs.forEach(fn => fn());
+      isCancelled = true;
+      if (unlistenPlayPause) unlistenPlayPause();
+      if (unlistenNext) unlistenNext();
+      if (unlistenPrev) unlistenPrev();
+      if (unlistenLike) unlistenLike();
+      if (unlistenError) unlistenError();
     };
-  }, [togglePause, handleNextTrack, handlePrevTrack, playerTrack, lyricsData, toggleLike]);
+  }, []);
 
   // Scroll main container to top when changing active tab or selecting a new playlist
   useEffect(() => {
@@ -2857,21 +2900,6 @@ function App() {
     );
   }
 
-  const handleUpdate = async () => {
-    const releaseUrl =
-      updateInfo?.releaseUrl ||
-      (updateInfo?.version
-        ? `https://github.com/xtros/Muziso/releases/tag/v${updateInfo.version}`
-        : "https://github.com/xtros/Muziso/releases/latest");
-
-    try {
-      await openUrl(releaseUrl);
-    } catch (e) {
-      console.error("Failed to open release page:", e);
-      window.open(releaseUrl, "_blank");
-    }
-  };
-
   return (
     <div
       className="flex flex-col h-screen w-full text-white overflow-hidden font-sans select-none relative main-container transition-all duration-1000"
@@ -2898,47 +2926,6 @@ function App() {
         className="absolute inset-0 z-0 pointer-events-none transition-all duration-1000 ease-out"
         style={{ background: `radial-gradient(ellipse 40% 30% at 105% -5%, rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.12) 0%, transparent 70%)` }}
       />
-
-      {/* Update Toast */}
-      <AnimatePresence>
-        {updateInfo && (
-          <motion.div
-            initial={{ opacity: 0, y: 50, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 50, scale: 0.9 }}
-            className="fixed bottom-24 right-8 z-[100] bg-purple-950/90 backdrop-blur-3xl p-5 rounded-2xl border border-purple-500/40 shadow-2xl max-w-sm w-[90vw] md:w-auto"
-          >
-            <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-xl bg-purple-500/20 shrink-0">
-                <Sparkles className="w-5 h-5 text-purple-300 animate-pulse" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <h4 className="text-sm font-bold text-white leading-tight">
-                  App Update Available (v{updateInfo.version})
-                </h4>
-                <p className="text-xs text-purple-200/80 mt-1 leading-relaxed line-clamp-2">
-                  {updateInfo.body || "A new release of Muziso is available!"}
-                </p>
-                <div className="flex items-center gap-2 mt-3">
-                  <button
-                    onClick={handleUpdate}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-black bg-purple-500 hover:bg-purple-400 text-white transition-all shadow-md active:scale-95 flex items-center gap-1.5"
-                  >
-                    <ExternalLink size={14} />
-                    View & Download Release
-                  </button>
-                  <button
-                    onClick={() => setUpdateInfo(null)}
-                    className="text-neutral-400 hover:text-white text-xs font-medium px-2 py-1"
-                  >
-                    Later
-                  </button>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Stream Error / Preview Toast */}
       <AnimatePresence>
@@ -3009,10 +2996,24 @@ function App() {
             />
           </div>
           <div className="flex items-center gap-1.5 ml-1">
-            <button className="w-8 h-8 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-white/10 flex items-center justify-center transition-all shadow-sm" title="Back">
+            <button
+              onClick={goBack}
+              disabled={!canGoBack}
+              className={`w-8 h-8 rounded-xl bg-zinc-900/80 text-zinc-300 border border-white/10 flex items-center justify-center transition-all shadow-sm ${
+                !canGoBack ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer hover:bg-zinc-800 hover:text-white active:scale-95'
+              }`}
+              title="Go Back"
+            >
               <ChevronLeft size={18} />
             </button>
-            <button className="w-8 h-8 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-white/10 flex items-center justify-center transition-all shadow-sm" title="Forward">
+            <button
+              onClick={goForward}
+              disabled={!canGoForward}
+              className={`w-8 h-8 rounded-xl bg-zinc-900/80 text-zinc-300 border border-white/10 flex items-center justify-center transition-all shadow-sm ${
+                !canGoForward ? 'opacity-30 cursor-not-allowed' : 'cursor-pointer hover:bg-zinc-800 hover:text-white active:scale-95'
+              }`}
+              title="Go Forward"
+            >
               <ChevronRight size={18} />
             </button>
           </div>
@@ -3051,8 +3052,20 @@ function App() {
           </div>
         </div>
 
+        {/* Mobile Header Active Title */}
+        <div className="md:hidden flex items-center gap-2 font-black text-sm text-white capitalize">
+          {activeTab === 'listen' && <span className="flex items-center gap-1.5"><Sparkles size={16} className="text-[#ccff00]" /> Home</span>}
+          {activeTab === 'browse' && <span className="flex items-center gap-1.5"><Search size={16} className="text-[#ccff00]" /> Search</span>}
+          {activeTab === 'library' && <span className="flex items-center gap-1.5"><Library size={16} className="text-[#ccff00]" /> Library</span>}
+          {activeTab === 'liked' && <span className="flex items-center gap-1.5"><Heart size={16} className="text-red-400 fill-red-400" /> Liked Songs</span>}
+          {activeTab === 'playlist' && <span className="flex items-center gap-1.5"><ListMusic size={16} className="text-[#ccff00]" /> Playlist</span>}
+          {activeTab === 'settings' && <span className="flex items-center gap-1.5"><Settings size={16} className="text-[#ccff00]" /> Settings</span>}
+          {activeTab === 'account' && <span className="flex items-center gap-1.5"><User size={16} className="text-[#ccff00]" /> Account</span>}
+          {activeTab === 'premium' && <span className="flex items-center gap-1.5"><Crown size={16} className="text-amber-400" /> Muziso PRO</span>}
+        </div>
+
         {/* Right Notification Bell & User Profile */}
-        <div className="flex items-center gap-3 relative">
+        <div className="flex items-center gap-3 relative" ref={headerMenuRef}>
           <button 
             onClick={() => {
               setShowNotificationsMenu(!showNotificationsMenu);
@@ -3237,7 +3250,7 @@ function App() {
 
         {/* LEFT SLIM SIDEBAR */}
         <aside
-          className="w-16 md:w-64 rounded-2xl p-3 flex flex-col justify-between shrink-0 overflow-hidden transition-all duration-700 border border-white/10 bg-zinc-950/80 backdrop-blur-2xl shadow-xl"
+          className="hidden md:flex w-64 rounded-2xl p-3 flex-col justify-between shrink-0 overflow-hidden transition-all duration-700 border border-white/10 bg-zinc-950/80 backdrop-blur-2xl shadow-xl"
           style={{ background: dynamicTheme.panelBackground }}
         >
           {/* Top section: Library header & scrollable user playlists */}
@@ -4096,7 +4109,7 @@ function App() {
                             type="text"
                             value={editName}
                             onChange={(e) => setEditName(e.target.value)}
-                            placeholder="e.g. Alex Johnson"
+                            placeholder="Enter your display name"
                             className="w-full bg-[#181818] border border-white/10 focus:border-[#1db954] rounded-2xl px-4 py-3.5 text-sm text-white focus:outline-none transition-all"
                           />
                         </div>
@@ -4189,16 +4202,32 @@ function App() {
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => {
-                          const loggedOut = { name: 'Guest Listener', email: '', isLoggedIn: false, avatarGradient: 'from-zinc-700 to-zinc-900' };
-                          saveProfile(loggedOut);
-                        }}
-                        className="px-6 py-3 rounded-2xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-400 font-bold text-xs transition-all flex items-center gap-2 self-start md:self-auto"
-                      >
-                        <LogOut size={16} />
-                        <span>Sign Out</span>
-                      </button>
+                      <div className="flex items-center gap-3 self-start md:self-auto">
+                        <button
+                          onClick={() => {
+                            setEditName(userProfile.name);
+                            setEditEmail(userProfile.email || '');
+                            setEditAvatarUrl(userProfile.avatarUrl || '');
+                            setEditGradient(userProfile.avatarGradient || 'from-purple-600 to-emerald-500');
+                            setShowProfileModal(true);
+                          }}
+                          className="px-5 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-all shadow-md flex items-center gap-2"
+                        >
+                          <Settings size={16} />
+                          <span>Edit Profile & Avatar</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            const loggedOut = { name: 'Guest Listener', email: '', isLoggedIn: false, avatarGradient: 'from-zinc-700 to-zinc-900' };
+                            saveProfile(loggedOut);
+                          }}
+                          className="px-6 py-3 rounded-2xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-400 font-bold text-xs transition-all flex items-center gap-2"
+                        >
+                          <LogOut size={16} />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
                     </div>
 
                     {/* Stats Dashboard */}
@@ -4233,20 +4262,6 @@ function App() {
                         </div>
                       </div>
                     </div>
-
-                    {/* Edit Profile Quick Card */}
-                    <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-[#181818] space-y-4">
-                      <h3 className="text-lg font-extrabold text-white">Update Account Profile</h3>
-                      <div className="max-w-md">
-                        <label className="text-xs font-bold text-slate-400 uppercase tracking-widest block mb-1">Display Name</label>
-                        <input
-                          type="text"
-                          value={userProfile.name}
-                          onChange={(e) => saveProfile({ ...userProfile, name: e.target.value })}
-                          className="w-full bg-slate-900 border border-white/10 focus:border-violet-500 rounded-2xl px-4 py-3 text-sm text-white focus:outline-none transition-all"
-                        />
-                      </div>
-                    </div>
                   </div>
                 )}
               </motion.div>
@@ -4255,40 +4270,8 @@ function App() {
                 <div className="flex items-center justify-between">
                   <div>
                     <h1 className="text-4xl font-black text-white tracking-tight">Settings</h1>
-                    <p className="text-sm text-slate-400 mt-1 font-medium">Manage your profile, audio engine, search sources, and playback options</p>
+                    <p className="text-sm text-slate-400 mt-1 font-medium">Manage your audio engine, search sources, equalizers, and playback options</p>
                   </div>
-                </div>
-
-                {/* Section 1: User Account Banner */}
-                <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-gradient-to-r from-violet-900/30 via-slate-900/80 to-cyan-900/30 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-2xl">
-                  <div className="flex items-center gap-4">
-                    <div className={`w-16 h-16 rounded-full border-2 ${userProfile.avatarUrl ? 'border-white' : 'border-white/20'} flex items-center justify-center font-black text-lg text-white shadow-2xl bg-gradient-to-br ${userProfile.avatarGradient || 'from-purple-600 to-emerald-500'} overflow-hidden shrink-0`}>
-                      {userProfile.avatarUrl ? (
-                        <img src={userProfile.avatarUrl} className="w-full h-full object-cover" alt={userProfile.name} />
-                      ) : (
-                        getInitials(userProfile.name)
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="text-xl font-extrabold text-white">{userProfile.name}</h3>
-                        <span className="px-2.5 py-0.5 rounded-full bg-violet-500/20 border border-violet-500/40 text-violet-300 text-[10px] font-black uppercase tracking-widest">PRO Active</span>
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setEditName(userProfile.name);
-                      setEditEmail(userProfile.email || '');
-                      setEditAvatarUrl(userProfile.avatarUrl || '');
-                      setEditGradient(userProfile.avatarGradient || 'from-purple-600 to-emerald-500');
-                      setShowProfileModal(true);
-                    }}
-                    className="px-5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-all shadow-md flex items-center gap-2 self-start md:self-auto"
-                  >
-                    <Settings size={16} />
-                    <span>Edit Profile & Avatar</span>
-                  </button>
                 </div>
 
 
@@ -4618,7 +4601,7 @@ function App() {
                     type="text"
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    placeholder="Enter your name e.g. John Doe"
+                    placeholder="Enter your name"
                     className="w-full bg-[#121212] border border-white/10 focus:border-[#1db954] rounded-2xl px-4 py-3 text-sm text-white focus:outline-none transition-all"
                   />
                 </div>
@@ -5261,11 +5244,11 @@ function PlayQueueDrawer({
             </div>
           )}
 
-          {/* QUEUED SONGS SECTION */}
+          {/* QUEUED & UP NEXT SONGS SECTION */}
           <div className="space-y-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400 px-1">Up Next (Queue)</span>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400 px-1">Up Next</span>
 
-            {queue.length === 0 ? (
+            {queue.length === 0 && !autoplayTrack ? (
               <div className="p-5 text-center rounded-xl bg-zinc-900/60 border border-dashed border-white/10 space-y-1">
                 <ListMusic size={24} className="mx-auto text-zinc-500 opacity-60" />
                 <p className="text-xs font-semibold text-zinc-300">Your Queue is Empty</p>
@@ -5275,6 +5258,7 @@ function PlayQueueDrawer({
               </div>
             ) : (
               <div className="space-y-1.5">
+                {/* User Queued Tracks */}
                 {queue.map((track, idx) => (
                   <div
                     key={track.id + '-' + idx}
@@ -5301,40 +5285,36 @@ function PlayQueueDrawer({
                     </button>
                   </div>
                 ))}
+
+                {/* Upcoming Context Track */}
+                {autoplayTrack && (
+                  <div
+                    className="group flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900/40 hover:bg-zinc-800/60 border border-white/5 hover:border-white/15 transition-all cursor-pointer"
+                    onClick={() => onPlayAutoplayTrack(autoplayTrack)}
+                  >
+                    <div className="w-9 h-9 rounded-lg bg-zinc-800 overflow-hidden shrink-0 border border-white/10">
+                      <img src={autoplayTrack.artwork_url || autoplayTrack.artwork || `https://picsum.photos/seed/${encodeURIComponent(autoplayTrack.title || '')}/200`} className="w-full h-full object-cover" alt="" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-white truncate leading-tight group-hover:text-zinc-200">{stripExtension(autoplayTrack.title)}</p>
+                      <p className="text-[10px] text-zinc-400 truncate mt-0.5 flex items-center gap-1">
+                        <span className="truncate">{autoplayTrack.artist || 'Unknown Artist'}</span>
+                        <span className="text-[9px] text-zinc-500 font-medium shrink-0">
+                          • Next in {autoplayTrack.playbackContext === 'liked' ? 'Liked Songs' : 
+                                   autoplayTrack.playbackContext === 'recent' ? 'Recently Played' : 
+                                   autoplayTrack.playbackContext === 'local' ? 'Local Library' : 
+                                   autoplayTrack.playbackContext?.startsWith('playlist-') ? 'Your Playlist' : 
+                                   autoplayTrack.playbackContext === 'external-playlist' ? 'Mix' : 
+                                   'Search Results'}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="text-[10px] font-bold text-zinc-500 pr-2 shrink-0">Next</div>
+                  </div>
+                )}
               </div>
             )}
           </div>
-
-          {/* AUTOPLAY SECTION */}
-          {autoplayTrack && (
-            <div className="space-y-2 pt-3 border-t border-white/10 shrink-0">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400">Autoplay (Up Next)</span>
-                <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider">
-                  Next in {autoplayTrack.playbackContext === 'liked' ? 'Liked Songs' : 
-                           autoplayTrack.playbackContext === 'recent' ? 'Recently Played' : 
-                           autoplayTrack.playbackContext === 'local' ? 'Local Library' : 
-                           autoplayTrack.playbackContext === 'autoplay' ? 'Related Songs (Radio)' :
-                           autoplayTrack.playbackContext?.startsWith('playlist-') ? 'Your Playlist' : 
-                           autoplayTrack.playbackContext === 'external-playlist' ? 'Mix / Playlist' : 
-                           'Search Results'}
-                </span>
-              </div>
-              <div
-                className="group flex items-center gap-2.5 p-2 rounded-xl bg-zinc-900/40 hover:bg-zinc-800/60 border border-white/5 hover:border-white/15 transition-all cursor-pointer"
-                onClick={() => onPlayAutoplayTrack(autoplayTrack)}
-              >
-                <div className="w-9 h-9 rounded-lg bg-zinc-800 overflow-hidden shrink-0 border border-white/10">
-                  <img src={autoplayTrack.artwork_url || autoplayTrack.artwork || `https://picsum.photos/seed/${encodeURIComponent(autoplayTrack.title || '')}/200`} className="w-full h-full object-cover" alt="" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-white truncate leading-tight group-hover:text-zinc-200">{stripExtension(autoplayTrack.title)}</p>
-                  <p className="text-[10px] text-zinc-400 truncate mt-0.5">{autoplayTrack.artist || 'Unknown Artist'}</p>
-                </div>
-                <div className="text-[10px] font-bold text-zinc-500 pr-2 shrink-0">Auto</div>
-              </div>
-            </div>
-          )}
         </div>
       </motion.div>
     </AnimatePresence>
