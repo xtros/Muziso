@@ -16,7 +16,7 @@ pub async fn resolve_url(app: &tauri::AppHandle, url: &str, title: Option<&str>,
     if !is_soundcloud {
         if let Ok(cache) = STREAM_CACHE.lock() {
             if let Some((cached_url, time)) = cache.get(url) {
-                if time.elapsed() < std::time::Duration::from_secs(1200) {
+                if time.elapsed() < std::time::Duration::from_secs(600) {
                     println!("Resolver: Serving from cache (0ms instant playback)");
                     return Ok(cached_url.clone());
                 }
@@ -210,7 +210,7 @@ pub async fn resolve_youtube_search(query: &str, target_title: Option<&str>, tar
     {
         if let Ok(cache) = STREAM_CACHE.lock() {
             if let Some((cached_url, time)) = cache.get(&search_term) {
-                if time.elapsed() < std::time::Duration::from_secs(1200) {
+                if time.elapsed() < std::time::Duration::from_secs(600) {
                     println!("YouTube Search: Served from cache (0ms instant playback)");
                     return Ok(cached_url.clone());
                 }

@@ -404,3 +404,8 @@ pub fn set_volume(state: State<'_, AudioState>, volume: f64) -> Result<(), Strin
 pub fn set_eq_band(state: State<'_, AudioState>, band: u32, gain: f64) -> Result<(), String> {
     state.tx.send(AudioCommand::SetEqBand(band, gain)).map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn clear_stream_cache() {
+    crate::aggregator::resolver::clear_cache();
+}

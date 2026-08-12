@@ -159,6 +159,7 @@ pub fn run() {
             audio::stream_external_audio,
             audio::set_volume,
             audio::set_eq_band,
+            audio::clear_stream_cache,
             aggregator::genius::get_genius_lyrics,
             aggregator::musixmatch::get_musixmatch_lyrics,
             aggregator::spotify_lyrics::get_spotify_lyrics,

@@ -1844,7 +1844,34 @@ function App() {
     return result;
   };
 
+  // Helper to get canonical playback URL for an external track (stripping expired direct CDN URLs)
+  const getTrackPlaybackUrl = (track: any) => {
+    if (!track) return '';
+    const streamUrl = track.stream_url;
+    if (streamUrl && (streamUrl.includes('googlevideo.com') || streamUrl.includes('sndcdn.com') || streamUrl.includes('cf-media.sndcdn.com'))) {
+      const id = track.id || '';
+      return (
+        track.source === 'youtube' || id.startsWith('yt-') ? `https://www.youtube.com/watch?v=${id.replace('yt-', '')}` :
+          track.source === 'soundcloud' || id.startsWith('sc-') ? `https://api-v2.soundcloud.com/tracks/${id.replace('sc-', '')}` :
+            track.source === 'spotify' || id.startsWith('sp-') ? `https://open.spotify.com/track/${id.replace('sp-', '')}` :
+              track.id || ''
+      );
+    }
+    return streamUrl || (
+      track.source === 'youtube' || (track.id && track.id.startsWith('yt-')) ? `https://www.youtube.com/watch?v=${(track.id || '').replace('yt-', '')}` :
+        track.source === 'soundcloud' || (track.id && track.id.startsWith('sc-')) ? `https://api-v2.soundcloud.com/tracks/${(track.id || '').replace('sc-', '')}` :
+          track.source === 'spotify' || (track.id && track.id.startsWith('sp-')) ? `https://open.spotify.com/track/${(track.id || '').replace('sp-', '')}` :
+            track.id || ''
+    );
+  };
+
   const handleStreamExternalAudio = async (track: any, context: string = 'search', isExplicitUserChoice: boolean = true) => {
+    if (isExplicitUserChoice) {
+      isRetryingExternalTrackRef.current = false;
+    }
+    lastAttemptedExternalTrackRef.current = { track, context, isExplicitUserChoice };
+    handleStreamExternalAudioRef.current = handleStreamExternalAudio;
+
     let playContext = context;
     if (context === 'liked' || context === 'external-playlist' || (typeof context === 'string' && context.startsWith('playlist-'))) {
       let playlistTracks: any[] = [];
@@ -1929,18 +1956,9 @@ function App() {
       }
     }
 
-    // Reconstruct a proper source URL from the track ID if stream_url is missing or stale
-    let playbackUrl = track.stream_url || track.id;
-    if (context === 'liked' || !playbackUrl.startsWith('http')) {
-      const id = track.id || '';
-      if (track.source === 'youtube' || id.startsWith('yt-')) {
-        playbackUrl = `https://www.youtube.com/watch?v=${id.replace('yt-', '')}`;
-      } else if (track.source === 'soundcloud' || id.startsWith('sc-')) {
-        playbackUrl = `https://api-v2.soundcloud.com/tracks/${id.replace('sc-', '')}`;
-      } else if (track.source === 'spotify' || id.startsWith('sp-')) {
-        playbackUrl = `https://open.spotify.com/track/${id.replace('sp-', '')}`;
-      }
-    }
+    // Reconstruct a proper canonical source URL from track ID or getTrackPlaybackUrl
+    let playbackUrl = getTrackPlaybackUrl(track);
+
     setExternalTrack({
       ...track,
       title: track.title || 'Unknown Title',
@@ -2010,25 +2028,6 @@ function App() {
     } else {
       handleStreamExternalAudio(track as any, 'search');
     }
-  };
-
-  // Helper to get playback URL for an external track
-  const getTrackPlaybackUrl = (track: any) => {
-    const streamUrl = track.stream_url;
-    if (streamUrl && (streamUrl.includes('googlevideo.com') || streamUrl.includes('sndcdn.com') || streamUrl.includes('cf-media.sndcdn.com'))) {
-      return (
-        track.source === 'youtube' ? `https://www.youtube.com/watch?v=${track.id.replace('yt-', '')}` :
-          track.source === 'soundcloud' ? `https://api-v2.soundcloud.com/tracks/${track.id.replace('sc-', '')}` :
-            track.source === 'spotify' ? `https://open.spotify.com/track/${track.id.replace('sp-', '')}` :
-              track.id
-      );
-    }
-    return streamUrl || (
-      track.source === 'youtube' ? `https://www.youtube.com/watch?v=${track.id.replace('yt-', '')}` :
-        track.source === 'soundcloud' ? `https://api-v2.soundcloud.com/tracks/${track.id.replace('sc-', '')}` :
-          track.source === 'spotify' ? `https://open.spotify.com/track/${track.id.replace('sp-', '')}` :
-            track.id
-    );
   };
 
   // Unified next/prev for both local and external tracks
@@ -2532,6 +2531,10 @@ function App() {
   const lyricsDataRef = useRef(lyricsData);
   useEffect(() => { lyricsDataRef.current = lyricsData; }, [lyricsData]);
 
+  const lastAttemptedExternalTrackRef = useRef<{ track: any; context: string; isExplicitUserChoice: boolean } | null>(null);
+  const isRetryingExternalTrackRef = useRef<boolean>(false);
+  const handleStreamExternalAudioRef = useRef<any>(null);
+
   // Global Hardware Media Key & Taskbar Shortcut Listeners & Audio Error Listener (Subscribed ONCE on Mount)
   useEffect(() => {
     let unlistenPlayPause: (() => void) | null = null;
@@ -2579,8 +2582,29 @@ function App() {
       });
       if (isCancelled) u4(); else unlistenLike = u4;
 
-      const u5 = await listen('audio-error', (event: any) => {
+      const u5 = await listen('audio-error', async (event: any) => {
         console.error("Playback error event received:", event.payload);
+        const errStr = String(event.payload || '');
+
+        const isUrlError = errStr.includes('Forbidden') || errStr.includes('403') || errStr.includes('GStreamer error') || errStr.includes('invalid');
+        const lastAttempt = lastAttemptedExternalTrackRef.current;
+
+        if (isUrlError && lastAttempt && !isRetryingExternalTrackRef.current && handleStreamExternalAudioRef.current) {
+          console.log("Audio stream failed with error. Triggering automatic re-resolution...");
+          isRetryingExternalTrackRef.current = true;
+          try {
+            await invoke('clear_stream_cache');
+            const retryTrack = { ...lastAttempt.track, stream_url: undefined };
+            await handleStreamExternalAudioRef.current(retryTrack, lastAttempt.context, false);
+            setTimeout(() => { isRetryingExternalTrackRef.current = false; }, 3000);
+            return;
+          } catch (retryErr) {
+            console.error("Auto-retry after audio error failed:", retryErr);
+            isRetryingExternalTrackRef.current = false;
+          }
+        }
+
+        isRetryingExternalTrackRef.current = false;
         const currTrack = playerTrackRef.current;
         setStreamError({
           message: `Playback failed: ${event.payload}. The track format or link may be invalid.`,
