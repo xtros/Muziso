@@ -165,7 +165,7 @@ fn main() {
         let mut gst_debug_log = exe_dir.to_path_buf();
         gst_debug_log.push("gstreamer_debug.log");
         env::set_var("GST_DEBUG_FILE", gst_debug_log.to_string_lossy().to_string().replace("\\", "/"));
-        env::set_var("GST_DEBUG", "4");
+        env::set_var("GST_DEBUG", "1");
 
         let _ = std::fs::OpenOptions::new().append(true).open(&log_path).and_then(|mut f| {
             use std::io::Write;
@@ -181,9 +181,18 @@ fn main() {
                 f.sync_all()
             });
         } else {
+            // Warm up essential playback plugins into RAM at startup to eliminate initial playback DLL loading stalls
+            let _ = gstreamer::ElementFactory::make("souphttpsrc").build();
+            let _ = gstreamer::ElementFactory::make("typefind").build();
+            let _ = gstreamer::ElementFactory::make("matroskademux").build();
+            let _ = gstreamer::ElementFactory::make("qtdemux").build();
+            let _ = gstreamer::ElementFactory::make("opusdec").build();
+            let _ = gstreamer::ElementFactory::make("audioconvert").build();
+            let _ = gstreamer::ElementFactory::make("wasapisink").build();
+
             let _ = std::fs::OpenOptions::new().append(true).open(&log_path).and_then(|mut f| {
                 use std::io::Write;
-                writeln!(f, "SUCCESS: GStreamer engine initialized.")?;
+                writeln!(f, "SUCCESS: GStreamer engine initialized and essential plugins pre-loaded.")?;
                 f.sync_all()
             });
         }

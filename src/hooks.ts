@@ -16,29 +16,38 @@ export async function fetchAlbumArt(title: string, artist: string): Promise<stri
     return null;
 }
 
+export async function fetchArtistImage(artistName: string): Promise<string | null> {
+    try {
+        const spotifyUrl = await invoke<string>('fetch_spotify_artist_image', { artistName });
+        if (spotifyUrl) return spotifyUrl;
+    } catch (e) {
+        console.warn("Failed to fetch artist image from Spotify", e);
+    }
+
+    try {
+        const query = encodeURIComponent(artistName);
+        const deezerRes = await fetch(`https://api.deezer.com/search/artist?q=${query}&limit=1`);
+        if (deezerRes.ok) {
+            const data = await deezerRes.json();
+            if (data.data && data.data.length > 0) {
+                const pic = data.data[0].picture_xl || data.data[0].picture_big || data.data[0].picture_medium;
+                if (pic) return pic;
+            }
+        }
+    } catch (e) {
+        console.warn("Failed to fetch artist image from Deezer", e);
+    }
+    return null;
+}
+
 export type LyricsData = {
     syncedLyrics?: string;
     plainLyrics?: string;
 };
 
-export async function fetchLyrics(title: string, artist: string, album: string, durationMs: number, spotifyId?: string): Promise<LyricsData | null> {
-    invoke('log_frontend', { msg: `fetchLyrics called! spotifyId=${spotifyId}, title=${title}, artist=${artist}` }).catch(() => { });
+export async function fetchLyrics(title: string, artist: string, album: string, durationMs: number, _spotifyId?: string): Promise<LyricsData | null> {
+    invoke('log_frontend', { msg: `fetchLyrics (LRCLIB only) called for: title=${title}, artist=${artist}` }).catch(() => { });
     try {
-        if (spotifyId) {
-            try {
-                const spotifyLyrics = await invoke<{ synced_lyrics?: string, plain_lyrics?: string }>('get_spotify_lyrics', { trackId: spotifyId });
-                if (spotifyLyrics && (spotifyLyrics.synced_lyrics || spotifyLyrics.plain_lyrics)) {
-                    return {
-                        syncedLyrics: spotifyLyrics.synced_lyrics || undefined,
-                        plainLyrics: spotifyLyrics.plain_lyrics || undefined
-                    };
-                }
-            } catch (e) {
-                invoke('log_frontend', { msg: `IPC Invoke Failed for get_spotify_lyrics: ${e}` }).catch(() => { });
-                console.warn("Native Spotify lyrics failed:", e);
-            }
-        }
-
         // Clean the artist name
         const cleanArtist = artist
             .replace(/\s*-\s*Topic/i, '')
@@ -97,7 +106,7 @@ export async function fetchLyrics(title: string, artist: string, album: string, 
         cleanTitle = cleanTitle.replace(/\s+/g, ' ').trim();
         cleanTitle = cleanTitle.replace(/^[-–—\s]+|[-–—\s]+$/g, '').trim();
 
-        // Strategy 1: Exact match with clean metadata
+        // Strategy 1: Exact match on LRCLIB with clean metadata
         const url = new URL('https://lrclib.net/api/get');
         url.searchParams.append('track_name', cleanTitle);
         url.searchParams.append('artist_name', cleanArtist);
@@ -116,13 +125,13 @@ export async function fetchLyrics(title: string, artist: string, album: string, 
             }
         }
 
-        // Strategy 2: Search API with strict artist checking
+        // Strategy 2: Search LRCLIB API with strict artist checking
         const searchUrl = `https://lrclib.net/api/search?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
         const searchRes = await fetch(searchUrl);
         if (searchRes.ok) {
             const results = await searchRes.json();
             if (Array.isArray(results) && results.length > 0) {
-                // Prioritize entries where artist matches query artist to avoid wrong artist matches
+                // Prioritize entries where artist matches query artist
                 const artistMatch = results.filter((r: any) => {
                     const rArtist = (r.artistName || '').toLowerCase();
                     const qArtist = cleanArtist.toLowerCase();
@@ -140,33 +149,8 @@ export async function fetchLyrics(title: string, artist: string, album: string, 
             }
         }
 
-        // Strategy 3: Fallback to Musixmatch
-        console.log("Falling back to Musixmatch for:", cleanTitle, cleanArtist);
-        try {
-            const mxmLyrics = await invoke<{ synced_lyrics?: string, plain_lyrics?: string }>('get_musixmatch_lyrics', { title: cleanTitle, artist: cleanArtist });
-            if (mxmLyrics && (mxmLyrics.synced_lyrics || mxmLyrics.plain_lyrics)) {
-                return {
-                    syncedLyrics: mxmLyrics.synced_lyrics || undefined,
-                    plainLyrics: mxmLyrics.plain_lyrics || undefined
-                };
-            }
-        } catch (mxmErr) {
-            console.warn("Musixmatch scraper failed:", mxmErr);
-        }
-
-        // Strategy 4: Fallback to Genius Scraper
-        console.log("Falling back to Genius for:", cleanTitle, cleanArtist);
-        try {
-            const geniusLyrics = await invoke<string>('get_genius_lyrics', { title: cleanTitle, artist: cleanArtist });
-            if (geniusLyrics) {
-                return { plainLyrics: geniusLyrics };
-            }
-        } catch (geniusErr) {
-            console.warn("Genius scraper failed:", geniusErr);
-        }
-
     } catch (e) {
-        console.warn("Failed to fetch lyrics", e);
+        console.warn("Failed to fetch lyrics from LRCLIB:", e);
     }
     return null;
 }
@@ -233,6 +217,8 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
             setIsBuffering(true);
             setCurrentTrackPath(url); // Immediately select track visually
             setIsPlaying(true);
+            setPositionMs(0);
+            setDurationMs(0);
             const resolvedUrl = await invoke<string>('stream_external_audio', { url, source, title: title || null, artist: artist || null });
             setIsBuffering(false);
             setPositionMs(0);
@@ -321,8 +307,10 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
             unlistenError = await listen<string>('audio-error', (event) => {
                 setIsPlaying(false);
                 setIsBuffering(false);
-                // Optionally show error to user
                 console.error('Audio error:', event.payload);
+                if (onEndedRef.current) {
+                    onEndedRef.current();
+                }
             });
 
         };
@@ -345,9 +333,7 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
             interval = setInterval(async () => {
                 try {
                     const pos = await invoke<number>('get_audio_position');
-                    if (pos > 0 || positionMs === 0) {
-                        setPositionMs(pos);
-                    }
+                    setPositionMs(pos);
 
                     const dur = await invoke<number>('get_audio_duration');
                     if (dur > 0) {
@@ -359,6 +345,20 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
         return () => clearInterval(interval);
     }, [isPlaying, isBuffering, currentTrackPath]);
 
+    const preResolveTrack = (url: string, title?: string, artist?: string) => {
+        invoke('pre_resolve_track', { url, title: title || null, artist: artist || null }).catch(() => {});
+    };
+
+    const preResolveTracks = (tracks: Array<{ url: string; title?: string; artist?: string }>) => {
+        if (!tracks || tracks.length === 0) return;
+        const payload = tracks.map(t => ({
+            url: t.url,
+            title: t.title || null,
+            artist: t.artist || null
+        }));
+        invoke('pre_resolve_tracks', { tracks: payload }).catch(() => {});
+    };
+
     return {
         isPlaying,
         isBuffering,
@@ -368,6 +368,8 @@ export function useAudioPlayer(getTracks: () => TrackData[], onEnded?: () => voi
         volume,
         playTrack,
         streamExternalAudio,
+        preResolveTrack,
+        preResolveTracks,
         togglePause,
         seek,
         setVolume,
@@ -395,46 +397,24 @@ export function useAggregatorSearch() {
     const [hasMore, setHasMore] = useState(true);
     const pageRef = useRef(0);
     const lastQueryRef = useRef('');
-    const lastSourceRef = useRef('youtube');
+    const lastSourceRef = useRef('jiosaavn');
     const searchIdRef = useRef(0);
 
     const fetchPage = async (query: string, source: string, page: number): Promise<AggregatedTrack[]> => {
-        if (source === 'all') {
-            const [ytResults, scResults, spResults] = await Promise.allSettled([
-                invoke<AggregatedTrack[]>('search_external', { query, source: 'youtube', page }),
-                invoke<AggregatedTrack[]>('search_external', { query, source: 'soundcloud', page }),
-                invoke<AggregatedTrack[]>('search_external', { query, source: 'spotify', page }),
-            ]);
-
-            const yt = ytResults.status === 'fulfilled' ? ytResults.value : [];
-            const sc = scResults.status === 'fulfilled' ? scResults.value : [];
-            const sp = spResults.status === 'fulfilled' ? spResults.value : [];
-
-            // Interleave results: 2 Spotify, 2 YouTube, 1 SoundCloud, repeat
-            const merged: AggregatedTrack[] = [];
-            let yi = 0, si = 0, pi = 0;
-            while (yi < yt.length || si < sc.length || pi < sp.length) {
-                if (pi < sp.length) merged.push(sp[pi++]);
-                if (pi < sp.length) merged.push(sp[pi++]);
-                if (yi < yt.length) merged.push(yt[yi++]);
-                if (yi < yt.length) merged.push(yt[yi++]);
-                if (si < sc.length) merged.push(sc[si++]);
-            }
-            
-            // Prioritize exact query spelling matches at the top of the search grid
-            const lowerQ = query.toLowerCase().trim();
-            if (lowerQ) {
-                const exactMatches = merged.filter(t => t.title.toLowerCase().includes(lowerQ));
-                const others = merged.filter(t => !t.title.toLowerCase().includes(lowerQ));
-                return [...exactMatches, ...others];
-            }
-            return merged;
-        } else {
-            return await invoke<AggregatedTrack[]>('search_external', { query, source, page });
+        // Exclusively fetch high quality 320kbps tracks from JioSaavn
+        const tracks = await invoke<AggregatedTrack[]>('search_external', { query, source: 'jiosaavn', page });
+        
+        // Prioritize exact query spelling matches at the top of the search grid
+        const lowerQ = query.toLowerCase().trim();
+        if (lowerQ && tracks.length > 0) {
+            const exactMatches = tracks.filter(t => t.title.toLowerCase().includes(lowerQ));
+            const others = tracks.filter(t => !t.title.toLowerCase().includes(lowerQ));
+            return [...exactMatches, ...others];
         }
+        return tracks;
     };
 
-    const search = async (query: string, source: string = 'youtube') => {
+    const search = async (query: string, source: string = 'jiosaavn') => {
         const activeSearchId = ++searchIdRef.current;
 
         if (!query.trim()) {

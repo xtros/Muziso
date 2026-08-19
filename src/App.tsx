@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from "react";
-import { Play, Pause, SkipForward, SkipBack, Search, Home, Library, Settings, FolderOpen, ChevronDown, ChevronLeft, ChevronRight, Maximize2, ListMusic, Heart, LayoutGrid, List, Volume2, VolumeX, Download, MonitorPlay, Sparkles, X, Music, Radio, Disc, Zap, Flame, Compass, Shuffle, Repeat, Repeat1, Crown, Check, History, Wand2, Bell, Plus, Globe, Tv, HardDrive, Shield, User, LogIn, LogOut, ShieldCheck, ArrowLeft, Trash2, Edit3, AlertTriangle, ExternalLink } from "lucide-react";
+import { Play, Pause, SkipForward, SkipBack, Search, Home, Library, Settings, FolderOpen, ChevronDown, ChevronLeft, ChevronRight, Maximize2, ListMusic, Heart, LayoutGrid, List, Volume2, VolumeX, Volume, Download, MonitorPlay, Sparkles, X, Music, Radio, Disc, Zap, Flame, Compass, Shuffle, Repeat, Repeat1, Crown, Check, History, Wand2, Bell, Plus, Globe, Tv, HardDrive, Shield, User, Mic, LogIn, LogOut, ShieldCheck, ArrowLeft, Trash2, Edit3, AlertTriangle, ExternalLink, CheckCircle2, Moon, Clock, Sliders, RotateCcw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAudioPlayer, useLibrary, fetchAlbumArt, fetchLyrics, LyricsData, useAggregatorSearch, AggregatedTrack, useLikedLibrary, useEqualizer, EQ_PRESETS, useDominantColor } from "./hooks";
+import { useAudioPlayer, useLibrary, fetchAlbumArt, fetchArtistImage, fetchLyrics, LyricsData, useAggregatorSearch, AggregatedTrack, useLikedLibrary, useEqualizer, EQ_PRESETS, useDominantColor } from "./hooks";
 // Used for interacting with system dialogs in Tauri
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -62,10 +62,10 @@ const stripExtension = (title: string) => {
 };
 
 const ProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: number, durationMs: number | undefined, onSeek: (e: React.MouseEvent<HTMLDivElement>) => void }) => {
-  const targetDuration = durationMs || 0;
-  const realDuration = Math.max(targetDuration, positionMs);
+  const targetDuration = (durationMs && durationMs > 0) ? durationMs : 0;
+  const realDuration = targetDuration > 0 ? Math.max(targetDuration, positionMs) : 0;
   // Cap playing percentage at 99% so bar never shows completed until track actually ends
-  const percentage = realDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / realDuration)) : 0;
+  const percentage = targetDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / targetDuration)) : 0;
   return (
     <div className="w-full flex items-center gap-3">
       <span className="text-xs text-zinc-400 font-medium tabular-nums">
@@ -87,16 +87,16 @@ const ProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: numb
         />
       </div>
       <span className="text-xs text-zinc-400 font-medium tabular-nums">
-        {realDuration > 0 ? formatTime(realDuration) : "-:--"}
+        {targetDuration > 0 ? formatTime(targetDuration) : "-:--"}
       </span>
     </div>
   );
 });
 
 const ExpandedProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: number, durationMs: number | undefined, onSeek: (e: React.MouseEvent<HTMLDivElement>) => void }) => {
-  const targetDuration = durationMs || 0;
-  const realDuration = Math.max(targetDuration, positionMs);
-  const percentage = realDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / realDuration)) : 0;
+  const targetDuration = (durationMs && durationMs > 0) ? durationMs : 0;
+  const realDuration = targetDuration > 0 ? Math.max(targetDuration, positionMs) : 0;
+  const percentage = targetDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / targetDuration)) : 0;
   return (
     <div className="w-full flex items-center gap-3">
       <span className="text-xs text-white font-sans tabular-nums">{formatTime(positionMs)}</span>
@@ -112,12 +112,12 @@ const ExpandedProgressBar = memo(({ positionMs, durationMs, onSeek }: { position
       >
         <div className="absolute inset-y-0 left-0 bg-gradient-to-r w-full origin-left from-zinc-200 via-white to-zinc-300 shadow-[0_0_20px_rgba(255,255,255,0.8)] transition-transform duration-300 ease-linear" style={{ transform: `scaleX(${percentage})` }} />
       </div>
-      <span className="text-xs text-zinc-300 font-sans tabular-nums">{realDuration > 0 ? formatTime(realDuration) : "-:--"}</span>
+      <span className="text-xs text-zinc-300 font-sans tabular-nums">{targetDuration > 0 ? formatTime(targetDuration) : "-:--"}</span>
     </div>
   );
 });
 
-const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, plainLyricsText, lyricsOffsetMs, onOffsetChange, onUploadLyrics }: { parsedLyrics: { timeMs: number, text: string }[], activeLyricIndex: number, hasPlainLyrics: boolean, plainLyricsText?: string, lyricsOffsetMs: number, onOffsetChange: (offset: number) => void, onUploadLyrics?: () => void }) => {
+const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, plainLyricsText, lyricsOffsetMs, onOffsetChange, onUploadLyrics, onSeekLine }: { parsedLyrics: { timeMs: number, text: string }[], activeLyricIndex: number, hasPlainLyrics: boolean, plainLyricsText?: string, lyricsOffsetMs: number, onOffsetChange: (offset: number) => void, onUploadLyrics?: () => void, onSeekLine?: (timeMs: number) => void }) => {
 
   // Smoothly scroll the active lyric into the center of the mask
   useEffect(() => {
@@ -131,48 +131,37 @@ const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, pl
 
   return (
     <div
-      className="lyrics-container no-scrollbar py-[40vh] px-4 md:px-12 overflow-y-auto scroll-smooth group/lyrics"
+      className="lyrics-container no-scrollbar py-[45vh] px-6 md:px-14 overflow-y-auto scroll-smooth group/lyrics relative h-full select-none"
       id="lyrics-scroll-root"
       style={{
-        maskImage: "linear-gradient(to bottom, transparent 0%, black 20%, black 80%, transparent 100%)",
-        WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 20%, black 80%, transparent 100%)"
+        maskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)",
+        WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)"
       }}
     >
-      {/* Control Bar */}
-      <div className="fixed top-8 right-8 z-50 flex items-center gap-2 transition-opacity group-hover/lyrics:opacity-100 opacity-20 hover:opacity-100">
-        {onUploadLyrics && (
-          <button
-            onClick={onUploadLyrics}
-            className="flex items-center gap-2 bg-black/40 backdrop-blur-xl rounded-full px-4 py-2 border border-white/10 shadow-2xl text-xs font-bold text-white hover:text-[var(--color-neon-yellow)] hover:bg-white/10 transition-all"
-            title="Upload Lyrics (.lrc, .srt, .vtt)"
-          >
-            <ListMusic size={14} />
-            <span>Upload</span>
-          </button>
-        )}
-        {parsedLyrics.length > 0 && (
-          <div className="flex items-center gap-4 bg-black/40 backdrop-blur-xl rounded-full px-4 py-2 border border-white/10 shadow-2xl">
-            <button onClick={() => onOffsetChange(lyricsOffsetMs - 500)} className="text-white hover:text-[var(--color-neon-yellow)] font-bold w-6 h-6 flex items-center justify-center bg-white/10 rounded-full" title="Advance lyrics (-0.5s)">-</button>
-            <span className="text-xs font-mono text-white font-bold w-12 text-center" title="Current Lyrics Offset">{lyricsOffsetMs > 0 ? '+' : ''}{(lyricsOffsetMs / 1000).toFixed(1)}s</span>
-            <button onClick={() => onOffsetChange(lyricsOffsetMs + 500)} className="text-white hover:text-[var(--color-neon-yellow)] font-bold w-6 h-6 flex items-center justify-center bg-white/10 rounded-full" title="Delay lyrics (+0.5s)">+</button>
-          </div>
-        )}
-      </div>
+
 
       {parsedLyrics.length > 0 ? (
-        <div className="flex flex-col gap-6 md:gap-10">
+        <div className="flex flex-col gap-6 md:gap-8">
           {parsedLyrics.map((line, ix) => {
             const isActive = ix === activeLyricIndex;
+            const isPast = ix < activeLyricIndex;
 
             return (
               <div
                 key={ix}
                 id={`lyric-${ix}`}
-                className={`px-2 py-1 transition-all duration-500 ease-out origin-left will-change-[transform,opacity]
-                  ${isActive ? 'scale-105 opacity-100' : 'scale-100 opacity-20'}`}
+                onClick={() => onSeekLine && onSeekLine(line.timeMs)}
+                className={`px-3 py-2 rounded-2xl transition-all duration-500 ease-out origin-left cursor-pointer group/line
+                  ${isActive 
+                    ? 'scale-105 opacity-100 translate-x-2' 
+                    : isPast 
+                      ? 'scale-98 opacity-30 hover:opacity-80 hover:scale-100 hover:translate-x-1' 
+                      : 'scale-98 opacity-30 hover:opacity-80 hover:scale-100 hover:translate-x-1'}`}
               >
-                <p className={`text-2xl md:text-5xl font-lyrics font-black tracking-tight leading-tight transition-colors duration-500
-                  ${isActive ? 'liquid-neon-text' : 'text-white'}`}>
+                <p className={`text-2xl md:text-4xl lg:text-5xl font-lyrics font-black tracking-tight leading-relaxed transition-all duration-500
+                  ${isActive 
+                    ? 'text-white drop-shadow-[0_0_25px_rgba(255,255,255,0.8)]' 
+                    : 'text-white/70 group-hover/line:text-white'}`}>
                   {line.text}
                 </p>
               </div>
@@ -180,30 +169,32 @@ const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, pl
           })}
         </div>
       ) : hasPlainLyrics && plainLyricsText ? (
-        <div className="flex flex-col gap-4 py-8">
-          <p className="text-sm font-bold text-[var(--color-neon-yellow)] tracking-widest uppercase mb-4 opacity-80">Unsynchronized Lyrics</p>
+        <div className="flex flex-col gap-5 py-8">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/10 text-xs font-black tracking-widest text-[var(--theme-accent,#ffffff)] uppercase w-fit">
+            <Sparkles size={14} /> Unsynchronized Lyrics
+          </div>
           {plainLyricsText.split('\n').map((line, ix) => (
             <div key={ix} className="px-2 py-1">
-              <p className={`text-2xl md:text-4xl font-lyrics font-bold tracking-tight leading-tight text-white/80`}>
+              <p className={`text-2xl md:text-4xl font-lyrics font-bold tracking-tight leading-relaxed text-white/80 hover:text-white transition-colors`}>
                 {line || "\u00A0"}
               </p>
             </div>
           ))}
         </div>
       ) : (
-        <div className="h-full flex flex-col items-center justify-center px-6 relative">
-          <div className="relative z-10 flex flex-col items-center gap-5 p-8 bg-black/20 border border-white/5 rounded-3xl backdrop-blur-xl shadow-2xl transition-all hover:bg-black/30">
-            <div className="relative p-4 bg-white/5 rounded-2xl border border-white/10">
-              <Music size={42} className="text-white/40" />
-              <Sparkles size={20} className="absolute -top-1.5 -right-1.5 text-[var(--color-neon-yellow)] animate-pulse opacity-80" />
+        <div className="h-full min-h-[50vh] flex flex-col items-center justify-center px-6 relative">
+          <div className="relative z-10 flex flex-col items-center gap-6 p-10 bg-black/30 border border-white/10 rounded-3xl backdrop-blur-2xl shadow-2xl transition-all hover:border-white/20 text-center">
+            <div className="relative p-5 bg-white/10 rounded-2xl border border-white/15 shadow-inner">
+              <Music size={48} className="text-white/60" />
+              <Sparkles size={22} className="absolute -top-2 -right-2 text-[var(--theme-accent,#ffffff)] animate-pulse opacity-90" />
             </div>
             
             <div className="flex flex-col gap-2 text-center">
-              <h3 className="text-lg md:text-xl font-display font-bold text-white/90 tracking-wide">
-                Lyrics Unavailable
+              <h3 className="text-xl md:text-2xl font-display font-black text-white tracking-tight">
+                Sing Along & Enjoy
               </h3>
-              <p className="text-sm text-white/50 max-w-[240px] leading-relaxed">
-                There are no lyrics for this song at the moment. Sit back and enjoy the music!
+              <p className="text-sm text-white/60 max-w-[260px] leading-relaxed font-medium">
+                No synced lyrics found for this song yet. You can upload an .lrc file using the top button!
               </p>
             </div>
           </div>
@@ -277,6 +268,32 @@ function getInitials(name: string): string {
   return name.trim().charAt(0).toUpperCase();
 }
 
+function getEqCurvePath(gains: number[], width: number, height: number): { linePath: string; areaPath: string } {
+  if (!gains || gains.length === 0) return { linePath: '', areaPath: '' };
+
+  const points = gains.map((g, i) => {
+    const x = (i / (gains.length - 1)) * (width - 40) + 20;
+    const clampedGain = Math.min(12, Math.max(-24, g));
+    const y = height - ((clampedGain + 24) / 36) * (height - 20) - 10;
+    return { x, y };
+  });
+
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const curr = points[i];
+    const next = points[i + 1];
+    const cp1x = curr.x + (next.x - curr.x) / 2;
+    const cp1y = curr.y;
+    const cp2x = curr.x + (next.x - curr.x) / 2;
+    const cp2y = next.y;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${next.x} ${next.y}`;
+  }
+
+  const linePath = d;
+  const areaPath = `${d} L ${points[points.length - 1].x} ${height} L ${points[0].x} ${height} Z`;
+  return { linePath, areaPath };
+}
+
 const EqSlider = memo(({ index, gain, label, sub, onChange }: { index: number, gain: number, label: string, sub: string, onChange: (index: number, val: number) => void }) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
@@ -308,29 +325,82 @@ const EqSlider = memo(({ index, gain, label, sub, onChange }: { index: number, g
     isDragging.current = false;
   };
 
+  const heightPercent = ((gain + 24) / 36) * 100;
+  const zeroPercent = (24 / 36) * 100; // 66.66%
+
+  let fillStyle = {};
+  if (gain > 0) {
+    fillStyle = {
+      bottom: `${zeroPercent}%`,
+      height: `${heightPercent - zeroPercent}%`,
+    };
+  } else if (gain < 0) {
+    fillStyle = {
+      bottom: `${heightPercent}%`,
+      height: `${zeroPercent - heightPercent}%`,
+    };
+  } else {
+    fillStyle = {
+      bottom: `${zeroPercent}%`,
+      height: '0%',
+    };
+  }
+
+  const isBoost = gain > 0;
+  const isCut = gain < 0;
+
   return (
-    <div className="flex flex-col items-center gap-5 flex-none md:flex-1 min-w-[70px] md:min-w-0 snap-center">
-      <div 
+    <div className="flex flex-col items-center gap-3 flex-none md:flex-1 min-w-[70px] md:min-w-0 snap-center group">
+      {/* Gain Readout Tag */}
+      <div className={`px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono transition-all border ${
+        isBoost
+          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-[0_0_10px_rgba(16,185,129,0.3)]'
+          : isCut
+          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+          : 'bg-white/5 text-neutral-400 border-white/10'
+      }`}>
+        {gain > 0 ? `+${gain.toFixed(1)}` : `${gain.toFixed(1)}`} dB
+      </div>
+
+      {/* Slider Vertical Track Container */}
+      <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative h-44 w-8 md:w-6 flex items-center justify-center cursor-pointer select-none rounded-full"
+        className="relative h-56 w-9 md:w-8 flex items-center justify-center cursor-pointer select-none rounded-2xl bg-zinc-900/90 border border-white/10 hover:border-white/30 shadow-inner transition-all p-1"
       >
-        <div className="relative h-full w-2 bg-white/10 border border-white/10 rounded-full overflow-hidden pointer-events-none">
+        {/* Center 0dB Reference Line */}
+        <div className="absolute inset-x-1 top-[33.33%] h-px bg-white/20 z-0 pointer-events-none" />
+
+        {/* Vertical Track Tube */}
+        <div className="relative h-full w-2.5 bg-zinc-950 rounded-full overflow-hidden pointer-events-none border border-white/5">
           <div
-            className="absolute inset-x-0 bottom-0 bg-white rounded-full transition-all"
-            style={{ height: `${((gain + 24) / 36) * 100}%` }}
+            className={`absolute inset-x-0 transition-all rounded-full ${
+              isBoost
+                ? 'bg-gradient-to-t from-cyan-500 via-emerald-400 to-emerald-300 shadow-[0_0_12px_rgba(56,189,248,0.8)]'
+                : isCut
+                ? 'bg-gradient-to-b from-rose-500 to-amber-500'
+                : 'bg-white/20'
+            }`}
+            style={fillStyle}
           />
         </div>
+
+        {/* Thumb Knob Handle */}
+        <div
+          className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white shadow-[0_0_18px_rgba(255,255,255,0.9)] border-2 border-zinc-950 flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-110 active:scale-95 transition-all z-20 pointer-events-none"
+          style={{ top: `${100 - heightPercent}%` }}
+        >
+          <div className={`w-2.5 h-2.5 rounded-full ${isBoost ? 'bg-emerald-500' : isCut ? 'bg-rose-500' : 'bg-zinc-800'}`} />
+        </div>
       </div>
-      <div className="text-center select-none">
-        <p className="text-[10px] font-black text-white tracking-widest">{label}</p>
-        <p className="text-[8px] text-neutral-400 uppercase font-bold truncate max-w-[45px]">{sub}</p>
-        <p className={`text-[10px] font-bold mt-1 transition-colors duration-150 ${gain === 0 ? 'text-neutral-400' : 'text-white'}`}>
-          {gain > 0 ? `+${gain}` : gain}
-        </p>
+
+      {/* Frequency Label */}
+      <div className="text-center select-none space-y-0.5 pt-1">
+        <p className="text-[11px] font-black text-white tracking-tight">{label}</p>
+        <p className="text-[9px] font-extrabold text-neutral-400 uppercase tracking-wider">{sub}</p>
       </div>
     </div>
   );
@@ -340,61 +410,133 @@ const Equalizer = memo(() => {
   const { gains, updateGain, applyPreset } = useEqualizer();
   const presetScroll = useDragScroll();
   const sliderScroll = useDragScroll();
+  const graphContainerRef = useRef<HTMLDivElement>(null);
+  const [graphWidth, setGraphWidth] = useState(800);
+
+  useEffect(() => {
+    if (!graphContainerRef.current) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.contentRect.width > 0) {
+          setGraphWidth(entry.contentRect.width);
+        }
+      }
+    });
+    observer.observe(graphContainerRef.current);
+    return () => observer.disconnect();
+  }, []);
+
   const bands = [
-    { label: '31Hz', sub: 'Bass' },
+    { label: '31Hz', sub: 'Sub Bass' },
     { label: '62Hz', sub: 'Bass' },
     { label: '125Hz', sub: 'Low Mid' },
     { label: '250Hz', sub: 'Mid' },
     { label: '500Hz', sub: 'Mid' },
-    { label: '1kHz', sub: 'Mid' },
-    { label: '2kHz', sub: 'High Mid' },
+    { label: '1kHz', sub: 'High Mid' },
+    { label: '2kHz', sub: 'Presence' },
     { label: '4kHz', sub: 'Treble' },
-    { label: '8kHz', sub: 'Treble' },
+    { label: '8kHz', sub: 'Brilliance' },
     { label: '16kHz', sub: 'Air' }
   ];
 
-  return (
-    <div className="glass-panel p-6 md:p-8 rounded-3xl border border-white/5 space-y-8">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <h3 className="text-xl font-bold text-white flex items-center gap-3 flex-none">
-          <Volume2 size={24} className="text-white" />
-          10-Band EQ
-        </h3>
+  const graphHeight = 85;
+  const { linePath, areaPath } = getEqCurvePath(gains, graphWidth, graphHeight);
+  const isFlat = gains.every(g => g === 0);
 
-        <div
-          ref={presetScroll.ref}
-          onMouseDown={presetScroll.onMouseDown}
-          onMouseUp={presetScroll.onMouseUp}
-          onMouseMove={presetScroll.onMouseMove}
-          onMouseLeave={presetScroll.onMouseLeave}
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-2 px-2 scroll-smooth touch-pan-x"
-          style={{ cursor: 'grab' }}
-        >
-          {Object.entries(EQ_PRESETS).map(([name, presetGains]) => {
-            const isActive = JSON.stringify(gains) === JSON.stringify(presetGains);
-            return (
-              <button
-                key={name}
-                onClick={() => applyPreset(presetGains)}
-                className={`flex-none px-5 py-2.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all border whitespace-nowrap active:scale-95 ${isActive
-                  ? 'bg-white text-black border-white shadow-[0_0_20px_rgba(255,255,255,0.4)]'
-                  : 'bg-white/10 text-neutral-300 border-white/10 hover:bg-white/20 hover:border-white/30 hover:text-white'
-                  }`}
-              >
-                {name}
-              </button>
-            );
-          })}
+  return (
+    <div className="glass-panel p-6 md:p-8 rounded-[2.5rem] border border-white/10 bg-zinc-950/80 backdrop-blur-3xl shadow-2xl space-y-6">
+      {/* Header Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-white/10">
+        <div className="flex items-center gap-3">
+          <div className="p-3 rounded-2xl bg-white/10 border border-white/15 text-white shadow-lg">
+            <Sliders size={22} className="text-white" />
+          </div>
+          <div>
+            <h3 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+              10-Band Graphic Equalizer
+            </h3>
+            <p className="text-xs text-neutral-400 font-medium mt-0.5">
+              Studio Audio DSP
+            </p>
+          </div>
+        </div>
+
+        {/* Action Controls & Reset Button */}
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => applyPreset(EQ_PRESETS.Flat)}
+            disabled={isFlat}
+            className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-all border border-white/15 hover:border-white/30 flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+          >
+            <RotateCcw size={14} />
+            <span>Reset (0 dB)</span>
+          </button>
         </div>
       </div>
 
+      {/* Interactive Frequency Response Curve Graph */}
+      <div ref={graphContainerRef} className="relative w-full h-[90px] rounded-2xl bg-zinc-900/60 border border-white/10 overflow-hidden p-2 flex flex-col justify-between">
+        {/* Reference dB Lines */}
+        <div className="absolute inset-x-0 top-3 h-px bg-white/5 border-b border-dashed border-white/10 pointer-events-none" />
+        <div className="absolute inset-x-0 top-1/2 h-px bg-white/20 border-b border-white/20 pointer-events-none" />
+        <div className="absolute inset-x-0 bottom-3 h-px bg-white/5 border-b border-dashed border-white/10 pointer-events-none" />
+
+        <span className="absolute top-1 left-3 text-[9px] font-mono font-bold text-neutral-500 pointer-events-none">+12 dB</span>
+        <span className="absolute top-1/2 -translate-y-1/2 left-3 text-[9px] font-mono font-bold text-white/40 pointer-events-none">0 dB</span>
+        <span className="absolute bottom-1 left-3 text-[9px] font-mono font-bold text-neutral-500 pointer-events-none">-24 dB</span>
+
+        <svg className="w-full h-full overflow-visible relative z-10 pointer-events-none">
+          <defs>
+            <linearGradient id="eqLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#a855f7" />
+              <stop offset="50%" stopColor="#38bdf8" />
+              <stop offset="100%" stopColor="#34d399" />
+            </linearGradient>
+            <linearGradient id="eqAreaGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="rgba(56, 189, 248, 0.35)" />
+              <stop offset="100%" stopColor="rgba(56, 189, 248, 0.0)" />
+            </linearGradient>
+          </defs>
+          <path d={areaPath} fill="url(#eqAreaGrad)" />
+          <path d={linePath} fill="none" stroke="url(#eqLineGrad)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+
+      {/* Preset Selector Pills */}
+      <div
+        ref={presetScroll.ref}
+        onMouseDown={presetScroll.onMouseDown}
+        onMouseUp={presetScroll.onMouseUp}
+        onMouseMove={presetScroll.onMouseMove}
+        onMouseLeave={presetScroll.onMouseLeave}
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-2 px-2 scroll-smooth touch-pan-x"
+        style={{ cursor: 'grab' }}
+      >
+        {Object.entries(EQ_PRESETS).map(([name, presetGains]) => {
+          const isActive = JSON.stringify(gains) === JSON.stringify(presetGains);
+          return (
+            <button
+              key={name}
+              onClick={() => applyPreset(presetGains)}
+              className={`flex-none px-4 py-2 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all border whitespace-nowrap active:scale-95 cursor-pointer ${isActive
+                ? 'bg-white text-black border-white shadow-[0_0_20px_rgba(255,255,255,0.4)] scale-105'
+                : 'bg-white/5 text-neutral-400 border-white/10 hover:bg-white/15 hover:border-white/25 hover:text-white'
+                }`}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Vertical Band Sliders */}
       <div
         ref={sliderScroll.ref}
         onMouseDown={sliderScroll.onMouseDown}
         onMouseUp={sliderScroll.onMouseUp}
         onMouseMove={sliderScroll.onMouseMove}
         onMouseLeave={sliderScroll.onMouseLeave}
-        className="flex items-end h-72 gap-4 md:gap-5 overflow-x-auto no-scrollbar pb-6 md:justify-between snap-x relative touch-pan-x"
+        className="flex items-end h-[340px] gap-3 md:gap-4 overflow-x-auto no-scrollbar pb-4 md:justify-between snap-x relative touch-pan-x"
         style={{ cursor: 'grab' }}
       >
         {bands.map((band, i) => (
@@ -462,7 +604,9 @@ const VolumeControl = memo(({ volume, onChange }: { volume: number, onChange: (v
       track.removeEventListener('pointerup', onUp);
       track.removeEventListener('pointercancel', onUp);
     };
-  }, [isHovered]); // Rebind when popup is shown/hidden to bind to the newly rendered track
+  }, [isHovered]);
+
+  const volumePercent = Math.round(volume * 100);
 
   return (
     <div
@@ -478,25 +622,25 @@ const VolumeControl = memo(({ volume, onChange }: { volume: number, onChange: (v
             exit={{ opacity: 0, y: 10, scale: 0.9 }}
             transition={{ duration: 0.15, ease: "easeOut" }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-12 flex flex-col items-center justify-center w-12 h-40 bg-zinc-900/90 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl z-50 py-4"
+            className="absolute bottom-12 flex flex-col items-center justify-between w-14 h-48 bg-zinc-900/95 backdrop-blur-2xl border border-white/20 rounded-2xl shadow-2xl z-50 py-3.5"
           >
-            {/* Draggable track area */}
+            <span className="font-mono text-[10px] bg-white text-black font-black px-1.5 py-0.5 rounded-md shadow-md">
+              {volume === 0 ? '0%' : `${volumePercent}%`}
+            </span>
+
             <div
               ref={trackRef}
               className="relative w-8 h-32 flex items-center justify-center cursor-pointer select-none"
             >
-              {/* Visual track */}
-              <div className="relative w-2 h-full bg-zinc-800 border border-white/10 rounded-full overflow-hidden pointer-events-none">
-                {/* Fill */}
+              <div className="relative w-2 h-full bg-white/20 border border-white/10 rounded-full overflow-hidden pointer-events-none">
                 <div
-                  className="absolute bottom-0 w-full bg-white shadow-[0_0_12px_rgba(255,255,255,0.8)] rounded-full transition-[height] duration-75"
+                  className="absolute bottom-0 w-full bg-gradient-to-t from-zinc-300 to-white shadow-[0_0_12px_rgba(255,255,255,0.9)] rounded-full transition-[height] duration-75"
                   style={{ height: `${volume * 100}%` }}
                 />
               </div>
-              {/* Thumb dot */}
               <div
-                className="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow-lg border border-zinc-300 pointer-events-none transition-[bottom] duration-75"
-                style={{ bottom: `calc(${volume * 100}% - 7px)` }}
+                className="absolute left-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white shadow-lg border-2 border-zinc-900 pointer-events-none transition-[bottom] duration-75"
+                style={{ bottom: `calc(${volume * 100}% - 8px)` }}
               />
             </div>
           </motion.div>
@@ -504,12 +648,166 @@ const VolumeControl = memo(({ volume, onChange }: { volume: number, onChange: (v
       </AnimatePresence>
 
       <button
-        className="text-neutral-400 hover:text-white transition-all p-2 hover:bg-white/5 rounded-full"
+        className="text-neutral-400 hover:text-white transition-all p-2 hover:bg-white/10 rounded-full cursor-pointer"
         onClick={() => onChange(volume === 0 ? 0.5 : 0)}
         onPointerDown={(e) => e.stopPropagation()}
+        title={volume === 0 ? "Unmute" : `Volume: ${volumePercent}%`}
       >
-        {volume === 0 ? <VolumeX size={20} /> : <Volume2 size={20} />}
+        {volume === 0 ? (
+          <VolumeX size={20} className="text-zinc-400" />
+        ) : volume < 0.4 ? (
+          <Volume size={20} className="text-white/90" />
+        ) : (
+          <Volume2 size={20} className="text-white" />
+        )}
       </button>
+    </div>
+  );
+});
+
+const ExpandedVolumeControl = memo(({ volume, onChange }: { volume: number, onChange: (v: number) => void }) => {
+  const [prevVolume, setPrevVolume] = useState(volume);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isDraggingState, setIsDraggingState] = useState(false);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const isDragging = useRef(false);
+
+  const calcVolumeFromPointer = useCallback((clientX: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / rect.width;
+    onChange(Math.min(1, Math.max(0, ratio)));
+  }, [onChange]);
+
+  const calcVolumeRef = useRef(calcVolumeFromPointer);
+  useEffect(() => {
+    calcVolumeRef.current = calcVolumeFromPointer;
+  }, [calcVolumeFromPointer]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const onDown = (e: PointerEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      isDragging.current = true;
+      setIsDraggingState(true);
+      track.setPointerCapture(e.pointerId);
+      calcVolumeRef.current(e.clientX);
+    };
+
+    const onMove = (e: PointerEvent) => {
+      if (!isDragging.current) return;
+      calcVolumeRef.current(e.clientX);
+    };
+
+    const onUp = () => {
+      isDragging.current = false;
+      setIsDraggingState(false);
+    };
+
+    track.addEventListener('pointerdown', onDown);
+    track.addEventListener('pointermove', onMove);
+    track.addEventListener('pointerup', onUp);
+    track.addEventListener('pointercancel', onUp);
+
+    return () => {
+      track.removeEventListener('pointerdown', onDown);
+      track.removeEventListener('pointermove', onMove);
+      track.removeEventListener('pointerup', onUp);
+      track.removeEventListener('pointercancel', onUp);
+    };
+  }, []);
+
+  const toggleMute = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (volume > 0) {
+      setPrevVolume(volume);
+      onChange(0);
+    } else {
+      onChange(prevVolume || 0.8);
+    }
+  };
+
+  const volumePercent = Math.round(volume * 100);
+
+  return (
+    <div
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      className="flex items-center gap-3 w-full max-w-[260px] mx-auto bg-zinc-900/80 hover:bg-zinc-900/95 backdrop-blur-2xl px-4 py-2.5 rounded-full border border-white/20 hover:border-white/40 transition-all shadow-2xl group/vol hover:scale-105 relative"
+    >
+      {/* Mute / Unmute Button */}
+      <button
+        onClick={toggleMute}
+        onPointerDown={(e) => e.stopPropagation()}
+        className="text-white/90 hover:text-white transition-all p-1 rounded-full cursor-pointer shrink-0 hover:scale-110 active:scale-95"
+        title={volume === 0 ? "Unmute" : "Mute"}
+      >
+        {volume === 0 ? (
+          <VolumeX size={18} className="text-zinc-400" />
+        ) : volume < 0.4 ? (
+          <Volume size={18} className="text-white/90" />
+        ) : (
+          <Volume2 size={18} className="text-white drop-shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
+        )}
+      </button>
+
+      {/* Interactive Volume Track Slider */}
+      <div
+        ref={trackRef}
+        className="relative flex-1 h-6 flex items-center cursor-pointer select-none py-2"
+      >
+        {/* Floating Percentage Tooltip Badge on Hover/Drag */}
+        <AnimatePresence>
+          {(isHovered || isDraggingState) && (
+            <motion.div
+              initial={{ opacity: 0, y: 5, scale: 0.8 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 5, scale: 0.8 }}
+              transition={{ duration: 0.1 }}
+              className="absolute -top-7 -translate-x-1/2 bg-white text-black font-black text-[10px] px-2 py-0.5 rounded-full shadow-lg border border-white z-30 pointer-events-none font-mono"
+              style={{ left: `${volume * 100}%` }}
+            >
+              {volume === 0 ? 'MUTED' : `${volumePercent}%`}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Track Bar */}
+        <div className="relative w-full h-1.5 bg-white/15 rounded-full overflow-hidden pointer-events-none group-hover/vol:h-2 transition-all">
+          <div
+            className="h-full bg-gradient-to-r from-zinc-300 via-white to-white rounded-full transition-all duration-75 shadow-[0_0_12px_rgba(255,255,255,0.8)]"
+            style={{ width: `${volume * 100}%` }}
+          />
+        </div>
+
+        {/* Thumb Knob */}
+        <div
+          className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)] border-2 border-zinc-900 pointer-events-none transition-all group-hover/vol:scale-125"
+          style={{ left: `${volume * 100}%` }}
+        />
+      </div>
+
+      {/* Dynamic Soundwave Equalizer Micro-Bars */}
+      <div className="flex items-end gap-0.5 h-3 shrink-0 ml-0.5" title={`Volume: ${volumePercent}%`}>
+        {[0.15, 0.35, 0.55, 0.75, 0.90].map((threshold, idx) => {
+          const isActive = volume >= threshold;
+          return (
+            <div
+              key={idx}
+              className={`w-1 rounded-full transition-all duration-300 ${
+                isActive
+                  ? 'bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]'
+                  : 'bg-white/20'
+              }`}
+              style={{ height: `${(idx + 1) * 20}%` }}
+            />
+          );
+        })}
+      </div>
     </div>
   );
 });
@@ -534,6 +832,50 @@ type ContextMenuState = {
 } | null;
 
 
+export function parseArtistNames(artistStr?: string): string[] {
+  if (!artistStr) return [];
+  return artistStr
+    .split(/,|&|\bfeat\.\b|\bft\.\b/i)
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+function ArtistLinks({
+  artist,
+  onSelectArtist,
+  className = ""
+}: {
+  artist?: string;
+  onSelectArtist?: (artistName: string) => void;
+  className?: string;
+}) {
+  if (!artist) return null;
+
+  const artistList = parseArtistNames(artist);
+  if (!onSelectArtist || artistList.length === 0) {
+    return <span className={className}>{artist}</span>;
+  }
+
+  return (
+    <span className={className}>
+      {artistList.map((a, idx) => (
+        <span key={a + idx}>
+          <span
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectArtist(a);
+            }}
+            className="hover:underline hover:text-white cursor-pointer transition-colors"
+          >
+            {a}
+          </span>
+          {idx < artistList.length - 1 && <span className="text-zinc-500 font-normal">, </span>}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 type SongContextMenuProps = {
   menu: ContextMenuState;
   onClose: () => void;
@@ -542,7 +884,7 @@ type SongContextMenuProps = {
   onLike: (track: ContextMenuTrack) => void;
   isLiked: boolean;
   onCopyTitle: (track: ContextMenuTrack) => void;
-  onSearchArtist: (track: ContextMenuTrack) => void;
+  onSearchArtist: (artistName: string) => void;
   onAddToPlaylist: (track: ContextMenuTrack) => void;
   onRemoveFromPlaylist?: (playlistId: string, track: ContextMenuTrack) => void;
 };
@@ -572,6 +914,12 @@ const SongContextMenu = memo(({
   if (!menu) return null;
 
   const track = menu.track;
+  const artistList = parseArtistNames(track.artist);
+  const artistItems = (artistList.length > 0 ? artistList : ['Artist']).map(artistName => ({
+    icon: <User size={15} />,
+    label: artistList.length > 1 ? `View Artist "${artistName}"` : `View Artist Page`,
+    action: () => { onSearchArtist(artistName); onClose(); }
+  }));
 
   const items: Array<{ icon: React.ReactNode; label: string; action: () => void; danger?: boolean; divider?: boolean }> = [
     {
@@ -603,11 +951,7 @@ const SongContextMenu = memo(({
       danger: true,
       divider: true,
     }] : []),
-    {
-      icon: <Search size={15} />,
-      label: `Find "${(track.artist || 'Artist').split(',')[0].trim()}"`,
-      action: () => { onSearchArtist(track); onClose(); }
-    },
+    ...artistItems,
     {
       icon: <Globe size={15} />,
       label: 'Copy Song Title',
@@ -721,7 +1065,7 @@ const PromptDialog = ({
         className="bg-zinc-950/90 border border-white/10 rounded-3xl p-6 w-full max-w-sm shadow-2xl flex flex-col gap-5 backdrop-blur-2xl"
       >
         <div className="flex flex-col gap-2">
-          <span className="text-xs font-black text-[#ccff00] uppercase tracking-widest">Prompt</span>
+          <span className="text-xs font-black text-white uppercase tracking-widest">Prompt</span>
           <h3 className="text-lg font-display font-extrabold text-white leading-snug">
             {title}
           </h3>
@@ -733,7 +1077,7 @@ const PromptDialog = ({
           value={value}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={handleKeyDown}
-          className="w-full bg-zinc-900/90 focus:bg-black text-white text-sm font-medium rounded-2xl py-3 px-4 placeholder-zinc-500 border border-white/10 focus:border-[#ccff00] focus:ring-2 focus:ring-[#ccff00]/20 focus:outline-none transition-all shadow-inner"
+          className="w-full bg-zinc-900/90 focus:bg-black text-white text-sm font-medium rounded-2xl py-3 px-4 placeholder-zinc-500 border border-white/10 focus:border-white focus:ring-2 focus:ring-white/20 focus:outline-none transition-all shadow-inner"
         />
 
         <div className="flex items-center justify-end gap-3 pt-2">
@@ -745,7 +1089,7 @@ const PromptDialog = ({
           </button>
           <button
             onClick={() => onConfirm(value)}
-            className="px-5 py-2.5 rounded-2xl bg-[#ccff00] hover:bg-[#b5e600] text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
+            className="px-5 py-2.5 rounded-2xl bg-white hover:bg-neutral-200 text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
           >
             OK
           </button>
@@ -815,7 +1159,7 @@ const ConfirmDialog = ({
           <button
             ref={confirmButtonRef}
             onClick={onConfirm}
-            className="px-5 py-2.5 rounded-2xl bg-[#ccff00] hover:bg-[#b5e600] text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
+            className="px-5 py-2.5 rounded-2xl bg-white hover:bg-neutral-200 text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
           >
             OK
           </button>
@@ -911,6 +1255,230 @@ function App() {
     return () => observer.disconnect();
   }, [searchResults.length, hasMore, isLoadingMore]);
 
+  // Sleep Timer state
+  const [sleepTimerSec, setSleepTimerSec] = useState<number | null>(null);
+  const [sleepTimerEndOnTrack, setSleepTimerEndOnTrack] = useState<boolean>(false);
+  const [showSleepTimerModal, setShowSleepTimerModal] = useState<boolean>(false);
+  const [customSleepMinsInput, setCustomSleepMinsInput] = useState<string>("");
+  const [sleepToastMsg, setSleepToastMsg] = useState<string | null>(null);
+
+  const sleepTimerEndOnTrackRef = useRef(sleepTimerEndOnTrack);
+  useEffect(() => { sleepTimerEndOnTrackRef.current = sleepTimerEndOnTrack; }, [sleepTimerEndOnTrack]);
+
+  const sleepTimerDropdownRef = useRef<HTMLDivElement>(null);
+  const sleepTimerExpandedRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      const inBottom = sleepTimerDropdownRef.current && sleepTimerDropdownRef.current.contains(target);
+      const inExpanded = sleepTimerExpandedRef.current && sleepTimerExpandedRef.current.contains(target);
+      if (!inBottom && !inExpanded) {
+        setShowSleepTimerModal(false);
+      }
+    };
+    if (showSleepTimerModal) {
+      document.addEventListener("mousedown", handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+    };
+  }, [showSleepTimerModal]);
+
+  // Sleep Timer Countdown Loop
+  useEffect(() => {
+    if (sleepTimerSec === null || sleepTimerSec <= 0) return;
+    const interval = setInterval(() => {
+      setSleepTimerSec((prev) => {
+        if (prev === null || prev <= 1) {
+          invoke('pause_audio').catch(() => {});
+          if (togglePauseRef.current) togglePauseRef.current();
+          setPrankToast("Sleep timer finished. Goodnight! 🌙");
+          setTimeout(() => setPrankToast(null), 8000);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [sleepTimerSec !== null]);
+
+  const startSleepTimer = (minutes: number) => {
+    setSleepTimerEndOnTrack(false);
+    setSleepTimerSec(minutes * 60);
+    setShowSleepTimerModal(false);
+  };
+
+  const startSleepTimerEndOfTrack = () => {
+    setSleepTimerSec(null);
+    setSleepTimerEndOnTrack(true);
+    setShowSleepTimerModal(false);
+  };
+
+  const cancelSleepTimer = () => {
+    setSleepTimerSec(null);
+    setSleepTimerEndOnTrack(false);
+    setShowSleepTimerModal(false);
+  };
+
+  const addSleepTimerMinutes = (extraMins: number) => {
+    setSleepTimerSec((prev) => (prev ? prev + extraMins * 60 : extraMins * 60));
+  };
+
+  const formatSleepTimerString = (totalSec: number) => {
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins >= 60) {
+      const hrs = Math.floor(mins / 60);
+      const remMins = mins % 60;
+      return `${hrs}h ${remMins}m ${secs < 10 ? '0' : ''}${secs}s`;
+    }
+    return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+  };
+
+  const renderSleepTimerDropdownContent = () => (
+    <>
+      <div className="flex items-center justify-between border-b border-white/10 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-white">
+            <Clock size={18} />
+          </div>
+          <div>
+            <h3 className="text-sm font-black text-white tracking-tight">Sleep Timer</h3>
+            <p className="text-[10px] text-zinc-400 font-medium">
+              {sleepTimerSec !== null
+                ? `Time left: ${formatSleepTimerString(sleepTimerSec)}`
+                : sleepTimerEndOnTrack
+                ? "Stopping at end of track"
+                : "Auto-pause playback"}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {sleepTimerSec !== null && (
+            <span className="font-mono text-[10px] bg-white text-black font-black px-2 py-0.5 rounded-md border border-white shadow-md">
+              {formatSleepTimerString(sleepTimerSec)} left
+            </span>
+          )}
+          <button
+            onClick={() => setShowSleepTimerModal(false)}
+            className="w-6 h-6 rounded-full bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white transition-colors cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Active Timer Status Card */}
+      {(sleepTimerSec !== null || sleepTimerEndOnTrack) && (
+        <div className="p-3 rounded-xl bg-zinc-900 border border-white/20 space-y-2.5 shadow-lg">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-white font-bold text-xs">
+              <Moon size={14} className="animate-pulse text-white" />
+              <span>{sleepTimerEndOnTrack ? "End of Track Mode" : "Time Remaining"}</span>
+            </div>
+            {sleepTimerSec !== null && (
+              <span className="font-mono text-xs bg-white text-black font-black px-2.5 py-0.5 rounded-md shadow-sm border border-white">
+                {formatSleepTimerString(sleepTimerSec)} left
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 pt-0.5">
+            {sleepTimerSec !== null && (
+              <>
+                <button
+                  onClick={() => addSleepTimerMinutes(5)}
+                  className="flex-1 py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold transition-all border border-white/20 text-center cursor-pointer"
+                >
+                  +5m
+                </button>
+                <button
+                  onClick={() => addSleepTimerMinutes(15)}
+                  className="flex-1 py-1 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold transition-all border border-white/20 text-center cursor-pointer"
+                >
+                  +15m
+                </button>
+              </>
+            )}
+            <button
+              onClick={cancelSleepTimer}
+              className="py-1 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 hover:text-white text-[10px] font-bold transition-all border border-white/20 cursor-pointer"
+            >
+              Turn Off
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Preset Durations Grid */}
+      <div className="space-y-2">
+        <label className="text-[10px] font-black text-zinc-400 uppercase tracking-wider block">Duration</label>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            onClick={startSleepTimerEndOfTrack}
+            className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 cursor-pointer ${sleepTimerEndOnTrack ? 'bg-white text-black border-white shadow-md scale-[1.02]' : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/15 hover:border-white/30'}`}
+          >
+            <Moon size={15} className={sleepTimerEndOnTrack ? 'text-black' : 'text-zinc-400'} />
+            <div>
+              <div className="font-bold text-xs leading-none">End of Track</div>
+              <div className="text-[9px] opacity-80 mt-0.5">
+                {sleepTimerEndOnTrack ? "Active option" : "Finish song"}
+              </div>
+            </div>
+          </button>
+
+          {[5, 15, 30, 45, 60, 90].map((mins) => {
+            const isSelected = sleepTimerSec !== null && Math.round(sleepTimerSec / 60) === mins;
+            return (
+              <button
+                key={mins}
+                onClick={() => startSleepTimer(mins)}
+                className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2 cursor-pointer ${isSelected ? 'bg-white text-black border-white shadow-md scale-[1.02]' : 'bg-zinc-900 hover:bg-zinc-800 text-zinc-200 border-white/15 hover:border-white/30'}`}
+              >
+                <Clock size={15} className={isSelected ? 'text-black' : 'text-zinc-400'} />
+                <div>
+                  <div className="font-bold text-xs leading-none">{mins} Mins</div>
+                  <div className="text-[9px] opacity-80 mt-0.5 font-mono">
+                    {isSelected && sleepTimerSec !== null
+                      ? `${formatSleepTimerString(sleepTimerSec)} left`
+                      : mins >= 60 ? `${mins / 60}h` : 'Timer'}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Custom Minutes Input */}
+      <div className="pt-2 border-t border-white/10 flex items-center gap-2">
+        <input
+          type="number"
+          min="1"
+          max="600"
+          placeholder="Custom mins"
+          value={customSleepMinsInput}
+          onChange={(e) => setCustomSleepMinsInput(e.target.value)}
+          className="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-white/20 text-white text-xs focus:outline-none focus:border-white placeholder:text-zinc-500 transition-colors"
+        />
+        <button
+          onClick={() => {
+            const mins = parseInt(customSleepMinsInput, 10);
+            if (mins && mins > 0) {
+              startSleepTimer(mins);
+              setCustomSleepMinsInput("");
+            }
+          }}
+          disabled={!customSleepMinsInput || parseInt(customSleepMinsInput, 10) <= 0}
+          className="px-4 py-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-30 disabled:bg-zinc-800 disabled:text-zinc-500 text-black font-black text-xs transition-all shadow-md cursor-pointer"
+        >
+          Set
+        </button>
+      </div>
+    </>
+  );
+
   // Audio player state and actions
   const {
     isPlaying,
@@ -921,12 +1489,21 @@ function App() {
     volume,
     playTrack,
     streamExternalAudio,
+    preResolveTrack,
+    preResolveTracks,
     togglePause,
     seek,
     setVolume,
     playNext,
     playPrev
   } = useAudioPlayer(() => tracks, () => {
+    if (sleepTimerEndOnTrackRef.current) {
+      setSleepTimerEndOnTrack(false);
+      if (togglePauseRef.current) togglePauseRef.current();
+      setSleepToastMsg("Sleep timer reached end of track. Goodnight! 🌙");
+      setTimeout(() => setSleepToastMsg(null), 8000);
+      return;
+    }
     if (handleNextTrackRef.current) handleNextTrackRef.current();
   }, likedTracks);
 
@@ -936,6 +1513,7 @@ function App() {
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [autoplayRecommendations, setAutoplayRecommendations] = useState<any[]>([]);
   const [isFetchingAutoplay, setIsFetchingAutoplay] = useState<boolean>(false);
+  const playedAutoplayIdsRef = useRef<Set<string>>(new Set());
   const [lyricsOffsetMs, setLyricsOffsetMs] = useState(0);
   const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
   const [parsedLyrics, setParsedLyrics] = useState<{ timeMs: number, text: string }[]>([]);
@@ -986,6 +1564,23 @@ function App() {
     });
   };
 
+  // Prevent browser default Caret Browsing dialog (F7) from appearing
+  useEffect(() => {
+    const handleCaretBrowsingKey = (e: KeyboardEvent) => {
+      if (e.key === "F7" || e.code === "F7" || e.keyCode === 118) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+      }
+    };
+    window.addEventListener("keydown", handleCaretBrowsingKey, true);
+    document.addEventListener("keydown", handleCaretBrowsingKey, true);
+    return () => {
+      window.removeEventListener("keydown", handleCaretBrowsingKey, true);
+      document.removeEventListener("keydown", handleCaretBrowsingKey, true);
+    };
+  }, []);
+
   const [notifications, setNotifications] = useState<any[]>([]);
   const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
   const [showNotificationsMenu, setShowNotificationsMenu] = useState(false);
@@ -1010,6 +1605,10 @@ function App() {
     }
     setHasUnreadNotifications(false);
   };
+
+  const handleTrackHover = useCallback((_track: any) => {
+    // Disabled background pre-resolving to avoid YouTube rate-limiting
+  }, []);
 
   useEffect(() => {
     const fetchDeveloperMessages = async () => {
@@ -1083,7 +1682,8 @@ function App() {
     soundcloud: true,
     spotify: true
   });
-  const [activeTab, setActiveTab] = useState<'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist'>('listen');
+  const [activeTab, setActiveTab] = useState<'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist' | 'artist' | '404'>('listen');
+  const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
   const [playlists, setPlaylists] = useState<any[]>(() => {
     try {
       const saved = localStorage.getItem('muziso_playlists');
@@ -1100,7 +1700,7 @@ function App() {
 
   // Full Navigation History Stack for Back (<) and Forward (>) header buttons
   const [navHistory, setNavHistory] = useState<Array<{
-    tab: 'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist';
+    tab: 'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist' | 'artist' | '404';
     selectedPlaylistId?: string | null;
     selectedExternalPlaylist?: NewsPlaylist | null;
     externalPlaylistTracks?: any[];
@@ -1135,6 +1735,13 @@ function App() {
       return updated;
     });
   }, [activeTab, selectedPlaylistId, selectedExternalPlaylist]);
+
+  // Automatically clear search query when leaving the search page ('browse')
+  useEffect(() => {
+    if (activeTab !== 'browse') {
+      setSearchQuery("");
+    }
+  }, [activeTab]);
 
   const canGoBack = historyIndex > 0;
   const canGoForward = historyIndex < navHistory.length - 1;
@@ -1235,6 +1842,7 @@ function App() {
   const [newPlaylistName, setNewPlaylistName] = useState("");
   const [trendingNews, setTrendingNews] = useState<NewsTrack[]>([]);
   const [trendingPlaylists, setTrendingPlaylists] = useState<NewsPlaylist[]>([]);
+  const [searchedPlaylists, setSearchedPlaylists] = useState<NewsPlaylist[]>([]);
   const [trendingNewsLoading, setTrendingNewsLoading] = useState(true);
 
   const [showPrankModal, setShowPrankModal] = useState(false);
@@ -1373,7 +1981,7 @@ function App() {
       } else {
         // Unshuffling the remaining queue using original playlist order
         if (originalPlaylistTracks.length > 0 && playerTrack) {
-          const currentIdx = originalPlaylistTracks.findIndex((t: any) => t.id === playerTrack?.id || (t.filepath && t.filepath === playerTrack?.filepath));
+          const currentIdx = originalPlaylistTracks.findIndex((t: any) => isSameTrack(t, playerTrack));
           if (currentIdx !== -1) {
             const upcoming = originalPlaylistTracks.slice(currentIdx + 1).map((t: any) => ({
               ...t,
@@ -1390,12 +1998,22 @@ function App() {
 
   const [recentlyPlayed, setRecentlyPlayed] = useState<any[]>(() => {
     try {
-      const saved = localStorage.getItem('muziso_recently_played');
+      const saved = localStorage.getItem('muziso_recently_played') || localStorage.getItem('muziso_recent_plays');
       return saved ? JSON.parse(saved) : [];
     } catch {
       return [];
     }
   });
+
+  const handleClearRecentPlays = useCallback(() => {
+    setRecentlyPlayed([]);
+    try {
+      localStorage.removeItem('muziso_recently_played');
+      localStorage.removeItem('muziso_recent_plays');
+      localStorage.removeItem('muziso_search_history');
+      invoke('clear_stream_cache').catch(() => {});
+    } catch (e) {}
+  }, []);
 
   useEffect(() => {
     if (!isShuffle) {
@@ -1424,7 +2042,7 @@ function App() {
       }
 
       if (playlist.length > 1) {
-        const currentIdx = playlist.findIndex((t: any) => t.id === externalTrack.id);
+        const currentIdx = playlist.findIndex((t: any) => isSameTrack(t, externalTrack));
         let nextIdx = currentIdx;
         let attempts = 0;
         while (nextIdx === currentIdx && attempts < 20) {
@@ -1566,6 +2184,80 @@ function App() {
     return mixes;
   }, [likedTracks, recentlyPlayed, tracks, trendingNews]);
 
+  const quickPicksScrollRef = useRef<HTMLDivElement>(null);
+  
+  const scrollQuickPicks = (direction: 'left' | 'right') => {
+    if (!quickPicksScrollRef.current) return;
+    const scrollAmount = direction === 'left' ? -380 : 380;
+    quickPicksScrollRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+  };
+
+  const quickPicksTracks = useMemo(() => {
+    const combined: any[] = [];
+    const seen = new Set<string>();
+
+    const addTrack = (t: any) => {
+      const title = t.title || t.name || '';
+      const artist = t.artist || '';
+      const key = `${title.toLowerCase().trim()}-${artist.toLowerCase().trim()}`;
+      if (title && !seen.has(key)) {
+        seen.add(key);
+        combined.push({
+          ...t,
+          id: t.id || `qp-${title}-${artist}`,
+          title,
+          artist,
+          artwork_url: t.artwork_url || coverArt || "",
+          source: t.source || 'spotify',
+          album: t.album && t.album !== 'YouTube' && t.album !== 'YouTube Music Pick' && t.album !== 'Your History' ? t.album : '',
+          duration_ms: t.duration_ms || 0
+        });
+      }
+    };
+
+    // 1. Trending recommendations pool ONLY (NO play history!)
+    const newsPool: any[] = [];
+    trendingNews.forEach(t => newsPool.push(t));
+
+    // 2. User liked tracks pool
+    const likedPool: any[] = [];
+    likedTracks.forEach(t => likedPool.push(t));
+
+    let newsIdx = 0;
+    let likedIdx = 0;
+
+    // Interleave trending recommendations and liked tracks up to 60 (NO history)
+    while ((newsIdx < newsPool.length || likedIdx < likedPool.length) && combined.length < 60) {
+      if (newsIdx < newsPool.length) {
+        addTrack(newsPool[newsIdx++]);
+      }
+      if (likedIdx < likedPool.length) {
+        addTrack(likedPool[likedIdx++]);
+      }
+    }
+
+    // Fill remaining with news pool
+    while (newsIdx < newsPool.length && combined.length < 60) {
+      addTrack(newsPool[newsIdx++]);
+    }
+
+    return combined;
+  }, [likedTracks, trendingNews, coverArt]);
+
+  const handlePlayAllQuickPicks = () => {
+    if (quickPicksTracks.length === 0) return;
+    const firstTrack = quickPicksTracks[0];
+    const upcomingQueue = quickPicksTracks.slice(1).map(t => ({ ...t, playbackContext: 'queue' }));
+    setOriginalPlaylistContext('quick-picks');
+    setOriginalPlaylistTracks(quickPicksTracks);
+    setQueue(upcomingQueue);
+    if (!firstTrack.source || firstTrack.source === 'local') {
+      handlePlayLocalTrack(firstTrack.filepath || firstTrack.id);
+    } else {
+      handleStreamExternalAudio(firstTrack, 'search');
+    }
+  };
+
   const addToRecentlyPlayed = useCallback((track: any) => {
     if (!track || !track.title) return;
     const trackObj = {
@@ -1584,6 +2276,7 @@ function App() {
       const updated = [trackObj, ...filtered].slice(0, 10);
       try {
         localStorage.setItem('muziso_recently_played', JSON.stringify(updated));
+        localStorage.setItem('muziso_recent_plays', JSON.stringify(updated));
       } catch { }
       return updated;
     });
@@ -1633,10 +2326,21 @@ function App() {
     navigator.clipboard.writeText(`${track.title}${track.artist ? ` - ${track.artist}` : ''}`).catch(() => {});
   }, []);
 
-  const handleContextSearchArtist = useCallback((track: ContextMenuTrack) => {
-    const artist = (track.artist || '').split(',')[0].trim();
-    if (artist) { setSearchQuery(artist); setActiveTab('browse'); }
-  }, [setSearchQuery, setActiveTab]);
+  const openArtistPage = useCallback((artistName: string) => {
+    if (!artistName) return;
+    const clean = artistName.split(',')[0].split('&')[0].trim();
+    if (clean) {
+      if (activeTab === 'listen' || activeTab === 'browse' || activeTab === 'library') {
+        setPrevTab(activeTab as any);
+      }
+      setSelectedArtistName(clean);
+      setActiveTab('artist');
+    }
+  }, [activeTab]);
+
+  const handleContextSearchArtist = useCallback((artistName: string) => {
+    if (artistName) { openArtistPage(artistName); }
+  }, [openArtistPage]);
 
   // Per-track lyrics offset persistence
   const handleLyricsOffsetChange = useCallback((offset: number) => {
@@ -1706,7 +2410,7 @@ function App() {
     // Fetch recent plays list
     let recentPlaysList: string[] = [];
     try {
-      const saved = localStorage.getItem('muziso_recent_plays');
+      const saved = localStorage.getItem('muziso_recently_played') || localStorage.getItem('muziso_recent_plays');
       if (saved) {
         const parsed = JSON.parse(saved);
         recentPlaysList = parsed.map((t: any) => `${t.title} ${t.artist}`);
@@ -1817,6 +2521,13 @@ function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       performSearch(searchQuery, searchSource);
+      if (searchQuery.trim()) {
+        invoke<NewsPlaylist[]>('search_external_playlists', { query: searchQuery })
+          .then(res => setSearchedPlaylists(res || []))
+          .catch(() => setSearchedPlaylists([]));
+      } else {
+        setSearchedPlaylists([]);
+      }
     }, 500);
     return () => clearTimeout(timer);
   }, [searchQuery, searchSource]);
@@ -1845,22 +2556,43 @@ function App() {
   };
 
   // Helper to get canonical playback URL for an external track (stripping expired direct CDN URLs)
+  const isSameTrack = (a: any, b: any): boolean => {
+    if (!a || !b) return false;
+    const aId = a.id || a.filepath || a.stream_url || a.url;
+    const bId = b.id || b.filepath || b.stream_url || b.url;
+    if (aId && bId && aId === bId) return true;
+
+    const cleanA = (aId || '').replace(/^(yt|sc|sp|saavn)-/, '');
+    const cleanB = (bId || '').replace(/^(yt|sc|sp|saavn)-/, '');
+    if (cleanA && cleanB && cleanA === cleanB) return true;
+
+    if (a.title && b.title && a.title.toLowerCase().trim() === b.title.toLowerCase().trim()) {
+      if (!a.artist || !b.artist || a.artist.toLowerCase().trim() === b.artist.toLowerCase().trim()) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
   const getTrackPlaybackUrl = (track: any) => {
     if (!track) return '';
+    if (track.url) return track.url;
+    if (track.filepath) return track.filepath;
     const streamUrl = track.stream_url;
     if (streamUrl && (streamUrl.includes('googlevideo.com') || streamUrl.includes('sndcdn.com') || streamUrl.includes('cf-media.sndcdn.com'))) {
       const id = track.id || '';
       return (
         track.source === 'youtube' || id.startsWith('yt-') ? `https://www.youtube.com/watch?v=${id.replace('yt-', '')}` :
           track.source === 'soundcloud' || id.startsWith('sc-') ? `https://api-v2.soundcloud.com/tracks/${id.replace('sc-', '')}` :
-            track.source === 'spotify' || id.startsWith('sp-') ? `https://open.spotify.com/track/${id.replace('sp-', '')}` :
+            id.startsWith('sp-') ? `https://open.spotify.com/track/${id.replace('sp-', '')}` :
               track.id || ''
       );
     }
     return streamUrl || (
       track.source === 'youtube' || (track.id && track.id.startsWith('yt-')) ? `https://www.youtube.com/watch?v=${(track.id || '').replace('yt-', '')}` :
         track.source === 'soundcloud' || (track.id && track.id.startsWith('sc-')) ? `https://api-v2.soundcloud.com/tracks/${(track.id || '').replace('sc-', '')}` :
-          track.source === 'spotify' || (track.id && track.id.startsWith('sp-')) ? `https://open.spotify.com/track/${(track.id || '').replace('sp-', '')}` :
+          (track.id && track.id.startsWith('sp-')) ? `https://open.spotify.com/track/${(track.id || '').replace('sp-', '')}` :
             track.id || ''
     );
   };
@@ -1868,11 +2600,14 @@ function App() {
   const handleStreamExternalAudio = async (track: any, context: string = 'search', isExplicitUserChoice: boolean = true) => {
     if (isExplicitUserChoice) {
       isRetryingExternalTrackRef.current = false;
+      setSearchQuery("");
     }
     lastAttemptedExternalTrackRef.current = { track, context, isExplicitUserChoice };
     handleStreamExternalAudioRef.current = handleStreamExternalAudio;
 
     let playContext = context;
+    let newUpcomingQueue: any[] = [];
+
     if (context === 'liked' || context === 'external-playlist' || (typeof context === 'string' && context.startsWith('playlist-'))) {
       let playlistTracks: any[] = [];
       if (context === 'liked') {
@@ -1889,12 +2624,11 @@ function App() {
         setOriginalPlaylistContext(context);
         setOriginalPlaylistTracks(playlistTracks);
 
-        const currentIdx = playlistTracks.findIndex((t: any) => t.id === track.id);
+        const currentIdx = playlistTracks.findIndex((t: any) => isSameTrack(t, track));
         if (currentIdx !== -1) {
           let upcoming = playlistTracks.slice(currentIdx + 1);
           
           if (isShuffle && upcoming.length > 1) {
-            // Shuffle the upcoming tracks
             const shuffled = [...upcoming];
             for (let i = shuffled.length - 1; i > 0; i--) {
               const j = Math.floor(Math.random() * (i + 1));
@@ -1903,6 +2637,7 @@ function App() {
             upcoming = shuffled;
           }
 
+          newUpcomingQueue = upcoming;
           setQueue(upcoming.map((t: any) => ({
             ...t,
             playbackContext: 'queue'
@@ -1977,7 +2712,6 @@ function App() {
       setExternalTrack((prev: any) => prev ? { ...prev, stream_url: actualUrl } : null);
 
       if (isPreview) {
-        // Track is playing but it's only a 30s preview
         const trackTitle = track.title || 'Unknown Track';
         const trackArtist = track.artist || 'Unknown Artist';
         setStreamError({
@@ -1991,19 +2725,49 @@ function App() {
       } else {
         setStreamError(null);
       }
+
+      // Only fetch fresh recommendations if user explicitly played a new track (not autoplay) or if autoplay queue is low (<3)
+      if (playContext !== 'autoplay') {
+        fetchAutoplayRecommendations(track, false);
+      } else if (autoplayRecommendations.length < 3) {
+        fetchAutoplayRecommendations(track, true);
+      }
+
+      // Pre-resolve next track in queue/playlist in background for 0ms instant transition
+      setTimeout(() => {
+        let nextTrackToPreResolve: any = null;
+        if (newUpcomingQueue.length > 0) {
+          nextTrackToPreResolve = newUpcomingQueue[0];
+        } else if (queue && queue.length > 0) {
+          nextTrackToPreResolve = queue[0];
+        } else if (externalPlaylistTracks && externalPlaylistTracks.length > 0) {
+          const currentIdx = externalPlaylistTracks.findIndex((t: any) => isSameTrack(t, track));
+          if (currentIdx !== -1 && currentIdx + 1 < externalPlaylistTracks.length) {
+            nextTrackToPreResolve = externalPlaylistTracks[currentIdx + 1];
+          }
+        }
+        if (nextTrackToPreResolve && nextTrackToPreResolve.source !== 'local') {
+          const nextPlaybackUrl = getTrackPlaybackUrl(nextTrackToPreResolve);
+          preResolveTrack(nextPlaybackUrl, nextTrackToPreResolve.title, nextTrackToPreResolve.artist);
+        }
+      }, 100);
     } else {
-      // Stream completely failed
+      // Stream completely failed: notify user and auto-skip to next track in queue!
       const trackTitle = track.title || 'Unknown Track';
       const trackArtist = track.artist || 'Unknown Artist';
       setStreamError({
         message: track.source === 'soundcloud'
-          ? `"${trackTitle}" is blocked by the distributor on SoundCloud. The track is not available.`
-          : `Failed to stream "${trackTitle}". The track may be unavailable.`,
+          ? `"${trackTitle}" is unavailable on SoundCloud. Skipping...`
+          : `Failed to stream "${trackTitle}". Skipping unplayable track...`,
         trackTitle,
         trackArtist,
         source: track.source
       });
-      setTimeout(() => setStreamError(null), 12000);
+      setTimeout(() => setStreamError(null), 5000);
+
+      setTimeout(() => {
+        if (handleNextTrackRef.current) handleNextTrackRef.current();
+      }, 1200);
     }
   };
 
@@ -2017,6 +2781,7 @@ function App() {
     }
     setExternalTrack(null);
     setQueue([]);
+    setSearchQuery("");
     playTrack(filepath);
   };
 
@@ -2032,6 +2797,7 @@ function App() {
 
   // Unified next/prev for both local and external tracks
   const handleNextTrack = useCallback(() => {
+    setStreamError(null);
     if (repeatMode === 'one') {
       if (externalTrack) {
         handleStreamExternalAudio({ ...externalTrack, stream_url: getTrackPlaybackUrl(externalTrack) }, externalTrack.playbackContext, false);
@@ -2111,6 +2877,25 @@ function App() {
       return;
     }
 
+    // 1.75. Autoplay System: automatically transition to similar recommended tracks when playlist ends
+    if (autoplayEnabled) {
+      if (autoplayRecommendations.length > 0) {
+        const nextAuto = autoplayRecommendations[0];
+        setAutoplayRecommendations(prev => prev.slice(1));
+        handleStreamExternalAudio(
+          { ...nextAuto, stream_url: getTrackPlaybackUrl(nextAuto) },
+          'autoplay',
+          false
+        );
+        if (nextAuto.artwork_url) {
+          setCoverArt(nextAuto.artwork_url);
+        }
+        setQueueToast(`✨ Autoplay: ${nextAuto.title} - ${nextAuto.artist}`);
+        setTimeout(() => setQueueToast(null), 4000);
+        return;
+      }
+    }
+
 
 
     if (externalTrack) {
@@ -2134,7 +2919,7 @@ function App() {
 
       if (playlist.length > 0) {
         let nextIdx = -1;
-        const currentIdx = playlist.findIndex((t: any) => t.id === externalTrack.id);
+        const currentIdx = playlist.findIndex((t: any) => isSameTrack(t, externalTrack));
 
         if (isShuffle && playlist.length > 1) {
           do {
@@ -2186,11 +2971,86 @@ function App() {
     }
   }, [repeatMode, queue, externalTrack, likedTracks, searchResults, externalPlaylistTracks, isShuffle, shuffledNextTrack, originalPlaylistTracks, originalPlaylistContext, autoLoopLiked, tracks, currentTrackPath, seek, streamExternalAudio, playNext, playTrack, autoplayRecommendations, setAutoplayRecommendations]);
 
-  const fetchAutoplayRecommendations = useCallback(async (_track: any) => {
-    // Autoplay feature disabled for now
-    setAutoplayRecommendations([]);
-    setIsFetchingAutoplay(false);
-  }, []);
+  const [autoplayEnabled, setAutoplayEnabled] = useState<boolean>(() => {
+    const saved = localStorage.getItem('muziso_autoplay_enabled');
+    return saved ? JSON.parse(saved) : true;
+  });
+
+  useEffect(() => {
+    localStorage.setItem('muziso_autoplay_enabled', JSON.stringify(autoplayEnabled));
+  }, [autoplayEnabled]);
+
+  const fetchAutoplayRecommendations = useCallback(async (track: any, append: boolean = false) => {
+    if (!track || !track.title) return;
+    setIsFetchingAutoplay(true);
+
+    if (track.title) {
+      playedAutoplayIdsRef.current.add(track.title.toLowerCase().trim());
+      if (track.id) playedAutoplayIdsRef.current.add(String(track.id).toLowerCase());
+    }
+
+    try {
+      const rawArtist = track.artist || track.title;
+      const cleanArtist = rawArtist.split(',')[0].split('&')[0].trim();
+      let recs: any[] = [];
+
+      if (cleanArtist) {
+        try {
+          const artistHits = await invoke<NewsTrack[]>('fetch_artist_top_hits', { artistName: cleanArtist });
+          if (artistHits && artistHits.length > 0) {
+            recs = artistHits.map(t => ({
+              id: t.url || `saavn-${t.title}-${t.artist}`,
+              title: t.title,
+              artist: t.artist,
+              artwork_url: t.artwork_url,
+              source: 'spotify' as const
+            }));
+          }
+        } catch (e) {
+          console.warn("Autoplay: Failed to fetch artist top hits:", e);
+        }
+      }
+
+      if (trendingNews && trendingNews.length > 0) {
+        const newsItems = trendingNews.map(t => ({
+          id: t.url || `saavn-${t.title}-${t.artist}`,
+          title: t.title,
+          artist: t.artist,
+          artwork_url: t.artwork_url,
+          source: 'spotify' as const
+        }));
+        recs = [...recs, ...newsItems];
+      }
+
+      // Filter out any songs that have ALREADY been played in this session
+      const unplayed = recs.filter((t: any) => {
+        const titleKey = (t.title || '').toLowerCase().trim();
+        const idKey = (t.id || '').toLowerCase();
+        return titleKey && !playedAutoplayIdsRef.current.has(titleKey) && !playedAutoplayIdsRef.current.has(idKey) && !isSameTrack(t, track);
+      });
+
+      // Randomly shuffle unplayed recommendations to break fixed-order playback loops
+      const shuffled = [...unplayed];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+
+      if (append) {
+        setAutoplayRecommendations(prev => {
+          const existingKeys = new Set(prev.map((t: any) => (t.title || '').toLowerCase().trim()));
+          const newUnique = shuffled.filter((t: any) => !existingKeys.has((t.title || '').toLowerCase().trim()));
+          return [...prev, ...newUnique];
+        });
+      } else {
+        setAutoplayRecommendations(shuffled);
+      }
+    } catch (e) {
+      console.error("Autoplay fetch error:", e);
+    } finally {
+      setIsFetchingAutoplay(false);
+    }
+  }, [trendingNews]);
 
   const getAutoplayTrack = useCallback(() => {
     if (repeatMode === 'one' && playerTrack) {
@@ -2222,7 +3082,7 @@ function App() {
 
       if (playlist.length > 0) {
         let nextIdx = -1;
-        const currentIdx = playlist.findIndex((t: any) => t.id === externalTrack.id);
+        const currentIdx = playlist.findIndex((t: any) => isSameTrack(t, externalTrack));
 
         if (isShuffle && playlist.length > 1) {
           nextIdx = (currentIdx + 1) % playlist.length;
@@ -2332,7 +3192,7 @@ function App() {
 
       if (playlist.length > 0) {
         let prevIdx = -1;
-        const currentIdx = playlist.findIndex((t: any) => t.id === externalTrack.id);
+        const currentIdx = playlist.findIndex((t: any) => isSameTrack(t, externalTrack));
 
         if (isShuffle && playlist.length > 1) {
           do {
@@ -2455,8 +3315,12 @@ function App() {
       // Set initial/cached artwork immediately
       setCoverArt(playerTrack.artwork_url || `https://picsum.photos/seed/${playerTrack.title}/200`);
 
-      // Fetch related autoplay recommendations in the background
-      fetchAutoplayRecommendations(playerTrack);
+      // Fetch related autoplay recommendations in the background (only on explicit user track change or low queue)
+      if ((playerTrack as any).playbackContext !== 'autoplay') {
+        fetchAutoplayRecommendations(playerTrack, false);
+      } else if (autoplayRecommendations.length < 3) {
+        fetchAutoplayRecommendations(playerTrack, true);
+      }
 
       // Fetch high-res artwork
       fetchAlbumArt(playerTrack.title, playerTrack.artist).then(url => {
@@ -2590,14 +3454,18 @@ function App() {
         const lastAttempt = lastAttemptedExternalTrackRef.current;
 
         if (isUrlError && lastAttempt && !isRetryingExternalTrackRef.current && handleStreamExternalAudioRef.current) {
-          console.log("Audio stream failed with error. Triggering automatic re-resolution...");
+          console.log("Audio stream failed with error. Triggering silent automatic re-resolution...");
           isRetryingExternalTrackRef.current = true;
+          setStreamError(null);
           try {
             await invoke('clear_stream_cache');
             const retryTrack = { ...lastAttempt.track, stream_url: undefined };
-            await handleStreamExternalAudioRef.current(retryTrack, lastAttempt.context, false);
+            const res = await handleStreamExternalAudioRef.current(retryTrack, lastAttempt.context, false);
             setTimeout(() => { isRetryingExternalTrackRef.current = false; }, 3000);
-            return;
+            if (res) {
+              setStreamError(null);
+              return;
+            }
           } catch (retryErr) {
             console.error("Auto-retry after audio error failed:", retryErr);
             isRetryingExternalTrackRef.current = false;
@@ -3067,24 +3935,35 @@ function App() {
                 setSearchQuery(e.target.value);
                 if (activeTab !== 'browse') setActiveTab('browse');
               }}
-              placeholder="Search tracks, artists, YouTube & SoundCloud..."
+              placeholder="Search tracks, artists, playlists..."
               className="w-full bg-zinc-900/90 hover:bg-zinc-900 focus:bg-black text-white text-xs md:text-sm font-medium rounded-full py-2.5 pl-11 pr-11 placeholder-zinc-500 border border-white/10 focus:border-white focus:ring-2 focus:ring-white/20 focus:outline-none transition-all shadow-inner"
             />
-            <div className="absolute right-4 text-zinc-400 hover:text-white cursor-pointer transition-colors" onClick={handleScanClick} title="Browse Local Music Folder">
-              <FolderOpen size={18} />
+            <div className="absolute right-4 flex items-center gap-2">
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery("")}
+                  className="text-zinc-400 hover:text-white transition-colors p-0.5"
+                  title="Clear search"
+                >
+                  <X size={16} />
+                </button>
+              )}
+              <div className="text-zinc-400 hover:text-white cursor-pointer transition-colors" onClick={handleScanClick} title="Browse Local Music Folder">
+                <FolderOpen size={18} />
+              </div>
             </div>
           </div>
         </div>
 
         {/* Mobile Header Active Title */}
         <div className="md:hidden flex items-center gap-2 font-black text-sm text-white capitalize">
-          {activeTab === 'listen' && <span className="flex items-center gap-1.5"><Sparkles size={16} className="text-[#ccff00]" /> Home</span>}
-          {activeTab === 'browse' && <span className="flex items-center gap-1.5"><Search size={16} className="text-[#ccff00]" /> Search</span>}
-          {activeTab === 'library' && <span className="flex items-center gap-1.5"><Library size={16} className="text-[#ccff00]" /> Library</span>}
+          {activeTab === 'listen' && <span className="flex items-center gap-1.5"><Sparkles size={16} className="text-white" /> Home</span>}
+          {activeTab === 'browse' && <span className="flex items-center gap-1.5"><Search size={16} className="text-white" /> Search</span>}
+          {activeTab === 'library' && <span className="flex items-center gap-1.5"><Library size={16} className="text-white" /> Library</span>}
           {activeTab === 'liked' && <span className="flex items-center gap-1.5"><Heart size={16} className="text-red-400 fill-red-400" /> Liked Songs</span>}
-          {activeTab === 'playlist' && <span className="flex items-center gap-1.5"><ListMusic size={16} className="text-[#ccff00]" /> Playlist</span>}
-          {activeTab === 'settings' && <span className="flex items-center gap-1.5"><Settings size={16} className="text-[#ccff00]" /> Settings</span>}
-          {activeTab === 'account' && <span className="flex items-center gap-1.5"><User size={16} className="text-[#ccff00]" /> Account</span>}
+          {activeTab === 'playlist' && <span className="flex items-center gap-1.5"><ListMusic size={16} className="text-white" /> Playlist</span>}
+          {activeTab === 'settings' && <span className="flex items-center gap-1.5"><Settings size={16} className="text-white" /> Settings</span>}
+          {activeTab === 'account' && <span className="flex items-center gap-1.5"><User size={16} className="text-white" /> Account</span>}
           {activeTab === 'premium' && <span className="flex items-center gap-1.5"><Crown size={16} className="text-amber-400" /> Muziso PRO</span>}
         </div>
 
@@ -3131,7 +4010,7 @@ function App() {
               >
                 <div className="flex items-center justify-between border-b border-white/10 pb-2">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-black text-[#ccff00] uppercase tracking-widest">Developer Messages</span>
+                    <span className="text-xs font-black text-white uppercase tracking-widest">Developer Messages</span>
                     {hasUnreadNotifications && (
                       <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
                     )}
@@ -3171,12 +4050,12 @@ function App() {
                           }}
                           className={`p-3 rounded-xl border transition-all text-left relative flex flex-col gap-1.5 cursor-pointer ${
                             isUnread 
-                              ? 'bg-zinc-900/60 border-[#ccff00]/20 hover:bg-zinc-900' 
+                              ? 'bg-zinc-900/60 border-white/20 hover:bg-zinc-900' 
                               : 'bg-zinc-900/20 border-white/5 hover:bg-zinc-900/40'
                           }`}
                         >
                           {isUnread && (
-                            <span className="absolute top-3 right-3 w-1.5 h-1.5 rounded-full bg-[#ccff00]" />
+                            <span className="absolute top-3 right-3 w-1.5 h-1.5 rounded-full bg-white" />
                           )}
                           <div className="flex flex-col gap-0.5 pr-2">
                             <span className="text-[9px] text-zinc-500 font-bold uppercase tracking-wider">{n.date}</span>
@@ -3193,7 +4072,7 @@ function App() {
                                   console.error("Failed to open URL:", err);
                                 }
                               }}
-                              className="self-start text-[10px] font-black text-[#ccff00] hover:text-[#b5e600] uppercase tracking-wider mt-1 transition-colors flex items-center gap-1 cursor-pointer"
+                              className="self-start text-[10px] font-black text-white hover:text-neutral-300 uppercase tracking-wider mt-1 transition-colors flex items-center gap-1 cursor-pointer"
                             >
                               {n.actionLabel || 'Learn More'}
                             </button>
@@ -3432,7 +4311,18 @@ function App() {
                 {/* Section 1: Jump back in */}
                 <div className="space-y-4 pt-2">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-2xl font-black text-white tracking-tight">Jump back in</h2>
+                    <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
+                      <History size={20} className="text-[var(--color-neon-yellow)]" /> Jump back in
+                    </h2>
+                    {recentlyPlayed.length > 0 && (
+                      <button
+                        onClick={handleClearRecentPlays}
+                        className="text-xs font-semibold text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1.5 bg-white/5 hover:bg-white/10 px-3 py-1.5 rounded-full border border-white/10"
+                        title="Clear all recent plays"
+                      >
+                        <Trash2 size={13} /> Clear Recents
+                      </button>
+                    )}
                   </div>
 
                   {recentlyPlayed.length > 0 && (
@@ -3524,38 +4414,98 @@ function App() {
 
                 {/* Section: Recommended Songs */}
                 {trendingNews.length > 0 && (
-                  <div className="space-y-4 pt-4">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
-                        <Compass size={22} className="text-white" />
-                        Recommended Songs
-                      </h2>
-                      <p className="text-xs text-zinc-400 font-medium">Fresh hits tailored to your languages</p>
+                  <div className="space-y-4 pt-6">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <div className="flex items-center gap-3">
+                        <h2 className="text-2xl font-black text-white tracking-tight flex items-center gap-2">
+                          <Compass size={22} className="text-white" /> Recommended Songs
+                        </h2>
+                        <span className="text-xs text-zinc-400 font-medium hidden sm:inline">Fresh hits tailored to your languages</span>
+                      </div>
+                      <button
+                        onClick={() => {
+                          const seenKeys = new Set<string>();
+                          const uniqueTracks = trendingNews.filter((t) => {
+                            const key = getSmartDedupKey(t.title, t.artist);
+                            if (seenKeys.has(key)) return false;
+                            seenKeys.add(key);
+                            return true;
+                          });
+                          const formattedList = uniqueTracks.map((t) => {
+                            const trackObj = t as any;
+                            return {
+                              ...t,
+                              id: trackObj.id || t.url,
+                              source: trackObj.source || 'jiosaavn',
+                              stream_url: t.url || trackObj.stream_url
+                            };
+                          });
+                          if (formattedList.length > 0) {
+                            const first = formattedList[0];
+                            handleStreamExternalAudio(first, 'Recommended Songs');
+                            setQueue(formattedList.slice(1));
+                          }
+                        }}
+                        className="px-4 py-2 rounded-full bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition-all shadow-md shadow-white/10 hover:scale-105 active:scale-95 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Play size={14} fill="currentColor" className="ml-0.5" /> Play All
+                      </button>
                     </div>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {trendingNews.slice(0, 6).map((track, i) => {
-                        const transformedTrack = {
-                          ...track,
-                          id: `saavn-${track.title}-${track.artist}`,
-                          title: track.title,
-                          artist: track.artist,
-                          artwork_url: track.artwork_url,
-                          source: 'spotify' as const,
-                          album: track.release_date || '',
-                          duration_ms: 0
-                        };
-                        return (
-                          <TrackResult
-                            key={transformedTrack.id + '-' + i}
-                            track={transformedTrack}
-                            onPlay={() => handleStreamExternalAudio(transformedTrack, 'external-playlist')}
-                            currentTrackId={playerTrack?.id || currentTrackPath}
-                            isCurrentlyPlaying={isPlaying}
-                            onContextMenu={(e) => openContextMenu(e, transformedTrack)}
-                          />
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(() => {
+                        const seenKeys = new Set<string>();
+                        const uniqueTracks = trendingNews.filter((t) => {
+                          const key = getSmartDedupKey(t.title, t.artist);
+                          if (seenKeys.has(key)) return false;
+                          seenKeys.add(key);
+                          return true;
+                        });
+                        return uniqueTracks.slice(0, 8).map((track, idx) => {
+                          const trackObj = track as any;
+                          const recTrack = {
+                            ...track,
+                            id: trackObj.id || track.url,
+                            source: trackObj.source || 'jiosaavn',
+                            stream_url: track.url || trackObj.stream_url
+                          };
+                          const isCurrent = (playerTrack?.id || currentTrackPath) === recTrack.id;
+                          return (
+                            <div
+                              key={(recTrack.id || recTrack.title) + idx}
+                              onClick={() => handleStreamExternalAudio(recTrack, 'search')}
+                              onContextMenu={(e) => openContextMenu(e, recTrack)}
+                            className={`group flex items-center gap-3.5 p-3 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-white/10 hover:border-white/20 cursor-pointer transition-all ${isCurrent ? 'bg-white/10 border-white/30' : ''}`}
+                          >
+                            <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-zinc-900 border border-white/10 shadow-md">
+                              {track.artwork_url ? (
+                                <img src={track.artwork_url} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt={track.title} />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                  <Music size={20} className="text-zinc-500" />
+                                </div>
+                              )}
+                              <div className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${isCurrent && isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                                {isCurrent && isPlaying ? (
+                                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                ) : (
+                                  <Play size={16} fill="white" className="text-white ml-0.5" />
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-col min-w-0 flex-1">
+                              <span className="font-bold text-sm text-white truncate group-hover:text-zinc-200">
+                                {stripExtension(track.title)}
+                              </span>
+                              <span className="text-xs text-zinc-400 truncate mt-0.5 font-medium">
+                                {track.artist}
+                              </span>
+                            </div>
+                          </div>
                         );
-                      })}
+                      });
+                      })()}
                     </div>
                   </div>
                 )}
@@ -3646,14 +4596,14 @@ function App() {
                                 handleStreamExternalAudio(likedTracks[0], 'liked');
                               }
                             }}
-                            className="w-12 h-12 bg-[#ccff00] shadow-[0_0_20px_rgba(204,255,0,0.5)] rounded-full flex items-center justify-center border border-white/20 hover:scale-105 active:scale-95 transition-all"
+                            className="w-12 h-12 bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] rounded-full flex items-center justify-center border border-white/20 hover:scale-105 active:scale-95 transition-all"
                           >
                             <Play size={18} fill="black" className="text-black ml-0.5" />
                           </button>
                         </div>
                       </div>
                       <div className="px-0.5 min-w-0">
-                        <h3 className="font-extrabold text-sm text-white truncate group-hover:text-[#ccff00] transition-colors">Liked Songs</h3>
+                        <h3 className="font-extrabold text-sm text-white truncate group-hover:text-white transition-colors">Liked Songs</h3>
                         <p className="text-xs text-neutral-400 mt-0.5 truncate font-semibold">Playlist • {userProfile.name ? userProfile.name.split(' ')[0] : 'JTS'}</p>
                       </div>
                     </motion.div>
@@ -3787,7 +4737,7 @@ function App() {
                         createPlaylist(name);
                       }
                     }}
-                    className="px-5 py-2.5 rounded-2xl bg-[#ccff00] hover:bg-[#b5e600] text-black font-extrabold text-xs transition-all shadow-md flex items-center gap-2 active:scale-95"
+                    className="px-5 py-2.5 rounded-2xl bg-white hover:bg-neutral-200 text-black font-extrabold text-xs transition-all shadow-md flex items-center gap-2 active:scale-95"
                   >
                     <Plus size={16} />
                     Create Playlist
@@ -3871,7 +4821,7 @@ function App() {
                         >
                           <ArrowLeft size={16} />
                         </button>
-                        <span className="text-xs font-black text-[#ccff00] uppercase tracking-widest">Playlist</span>
+                        <span className="text-xs font-black text-white/80 uppercase tracking-widest">Playlist</span>
                       </div>
                       <div className="flex items-center gap-3 group">
                         <h1 className="text-4xl md:text-5xl font-black text-white tracking-tighter leading-none truncate">
@@ -3900,7 +4850,7 @@ function App() {
                               const firstTrack = pl.tracks[0];
                               handleStreamExternalAudio(firstTrack, `playlist-${pl.id}` as any);
                             }}
-                            className="px-6 py-3 rounded-full bg-[#ccff00] hover:bg-[#b5e600] text-black font-extrabold text-sm transition-all shadow-lg flex items-center gap-2 hover:scale-105 active:scale-95"
+                            className="px-6 py-3 rounded-full bg-white hover:bg-neutral-200 text-black font-extrabold text-sm transition-all shadow-lg flex items-center gap-2 hover:scale-105 active:scale-95"
                           >
                             <Play size={16} fill="black" />
                             Play Playlist
@@ -3973,7 +4923,7 @@ function App() {
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-2">
-                    <span className="text-xs font-black text-[#ccff00] uppercase tracking-widest">
+                    <span className="text-xs font-black text-white/80 uppercase tracking-widest">
                       {selectedExternalPlaylist.type === 'album' ? 'Album' : 'Trending Playlist'}
                     </span>
                     <h1 className="text-4xl md:text-5xl font-black text-white tracking-tighter leading-none truncate">
@@ -3990,7 +4940,7 @@ function App() {
                             const firstTrack = externalPlaylistTracks[0];
                             handleStreamExternalAudio(firstTrack, 'external-playlist');
                           }}
-                          className="px-6 py-3 rounded-full bg-[#ccff00] hover:bg-[#b5e600] text-black font-extrabold text-sm transition-all shadow-lg flex items-center gap-2 hover:scale-105 active:scale-95"
+                          className="px-6 py-3 rounded-full bg-white hover:bg-neutral-200 text-black font-extrabold text-sm transition-all shadow-lg flex items-center gap-2 hover:scale-105 active:scale-95"
                         >
                           <Play size={16} fill="black" />
                           Play Playlist
@@ -4039,6 +4989,8 @@ function App() {
                     news={trendingNews}
                     playlists={trendingPlaylists}
                     loading={trendingNewsLoading}
+                    recentlyPlayed={recentlyPlayed}
+                    onClearRecents={handleClearRecentPlays}
                     onSelect={(track) => {
                       const playTrackObj = {
                         id: track.url || `sp-${track.title} ${track.artist}`,
@@ -4056,48 +5008,229 @@ function App() {
                   />
                 )}
 
-                {searchQuery && (
-                  <div className="space-y-6">
-                    <div className="flex items-center justify-between">
-                      <h2 className="text-2xl font-black text-white tracking-tight">Search Results</h2>
+                {searchQuery && (() => {
+                  const q = searchQuery.toLowerCase().trim();
+                  const matchingLocalPlaylists = playlists.filter(p => p.name.toLowerCase().includes(q));
+                  const matchingTrendingPlaylists = trendingPlaylists.filter(p => p.title.toLowerCase().includes(q) || p.subtitle.toLowerCase().includes(q));
+                  const allExternalPlaylists = [...searchedPlaylists];
+                  matchingTrendingPlaylists.forEach(tp => {
+                    if (!allExternalPlaylists.some(sp => sp.id === tp.id)) {
+                      allExternalPlaylists.push(tp);
+                    }
+                  });
+
+                  // Extract candidate artists from search results, tracks, trending news & playlists
+                  const artistMap = new Map<string, string>();
+                  const artistArtMap = new Map<string, string>();
+
+                  const addArtistCandidate = (name: string, art?: string) => {
+                    if (!name) return;
+                    const parts = name.split(/,|&|feat\.|ft\.|with/i);
+                    parts.forEach(p => {
+                      const clean = p.trim();
+                      if (clean && clean.length >= 2 && !['unknown artist', 'various artists', 'unknown'].includes(clean.toLowerCase())) {
+                        const lower = clean.toLowerCase();
+                        if (!artistMap.has(lower)) {
+                          artistMap.set(lower, clean);
+                        }
+                        if (art && !artistArtMap.has(lower)) {
+                          artistArtMap.set(lower, art);
+                        }
+                      }
+                    });
+                  };
+
+                  searchResults.forEach(t => { if (t.artist) addArtistCandidate(t.artist, t.artwork_url); });
+                  tracks.forEach(t => { if (t.artist) addArtistCandidate(t.artist, t.artwork_url); });
+                  trendingNews.forEach(n => { if (n.artist) addArtistCandidate(n.artist, n.artwork_url); });
+                  trendingPlaylists.forEach(p => { if (p.subtitle) addArtistCandidate(p.subtitle, p.artwork_url); });
+
+                  const matchingArtistsList: { name: string; artwork?: string }[] = [];
+
+                  // If exact match exists for query, prioritize it
+                  const exactArtist = Array.from(artistMap.entries()).find(([lower]) => lower === q);
+                  if (exactArtist) {
+                    matchingArtistsList.push({ name: exactArtist[1], artwork: artistArtMap.get(exactArtist[0]) });
+                  } else if (q.length >= 2) {
+                    const formattedQ = searchQuery.trim().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+                    matchingArtistsList.push({ name: formattedQ, artwork: undefined });
+                  }
+
+                  artistMap.forEach((origName, lower) => {
+                    if (lower !== q && (lower.includes(q) || q.includes(lower))) {
+                      if (!matchingArtistsList.some(a => a.name.toLowerCase() === lower)) {
+                        matchingArtistsList.push({ name: origName, artwork: artistArtMap.get(lower) });
+                      }
+                    }
+                  });
+
+                  const topMatchingArtists = matchingArtistsList.slice(0, 6);
+                  const hasArtists = topMatchingArtists.length > 0;
+                  const hasPlaylists = matchingLocalPlaylists.length > 0 || allExternalPlaylists.length > 0;
+
+                  return (
+                    <div className="space-y-8">
+                      {/* Matching Artists Section */}
+                      {hasArtists && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h2 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+                              <User size={22} className="text-white" />
+                              Artists
+                            </h2>
+                            <span className="text-xs text-neutral-400 font-medium">
+                              {topMatchingArtists.length} found
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                            {topMatchingArtists.map((artist, idx) => (
+                              <ArtistCard
+                                key={`search-artist-${artist.name}-${idx}`}
+                                index={idx}
+                                name={artist.name}
+                                fallbackArtwork={artist.artwork}
+                                onClick={() => openArtistPage(artist.name)}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Matching Playlists & Albums Section */}
+                      {hasPlaylists && (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between">
+                            <h2 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
+                              <ListMusic size={22} className="text-white" />
+                              Playlists & Albums
+                            </h2>
+                            <span className="text-xs text-neutral-400 font-medium">
+                              {matchingLocalPlaylists.length + allExternalPlaylists.length} found
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                            {/* Local User Playlists */}
+                            {matchingLocalPlaylists.map((pl, i) => (
+                              <AlbumCard
+                                key={`local-${pl.id}-${i}`}
+                                index={i}
+                                title={pl.name}
+                                artist={`Your Playlist • ${pl.tracks?.length || 0} songs`}
+                                artworkUrl={pl.artwork_url}
+                                onClick={() => {
+                                  setSelectedPlaylistId(pl.id);
+                                  setActiveTab('playlist');
+                                }}
+                                isPlaying={isPlaying && selectedPlaylistId === pl.id}
+                              />
+                            ))}
+
+                            {/* External Online Playlists */}
+                            {allExternalPlaylists.map((playlist, idx) => (
+                              <AlbumCard
+                                key={`ext-${playlist.id}-${idx}`}
+                                index={idx}
+                                title={playlist.title}
+                                artist={playlist.subtitle || (playlist.type === 'album' ? 'Album' : 'Playlist')}
+                                artworkUrl={playlist.artwork_url}
+                                onClick={() => handleOpenExternalPlaylist(playlist)}
+                                isPlaying={isPlaying && selectedExternalPlaylist?.id === playlist.id}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Tracks Search Results Section */}
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h2 className="text-xl md:text-2xl font-black text-white tracking-tight">Songs</h2>
+                        </div>
+                        {isSearching ? (
+                          <div className="flex flex-col gap-3">
+                            {[1, 2, 3, 4, 5, 6].map(i => <SkeletonTrack key={i} />)}
+                          </div>
+                        ) : searchResults.length > 0 ? (
+                          <div className="flex flex-col gap-2">
+                            {searchResults.map(track => (
+                              <TrackResult key={track.id} track={track} onHover={handleTrackHover} onPlay={(track) => {
+                                const url = track.stream_url || (
+                                  track.source === 'youtube' ? `https://www.youtube.com/watch?v=${track.id.replace('yt-', '')}` :
+                                    track.source === 'soundcloud' ? `https://api-v2.soundcloud.com/tracks/${track.id.replace('sc-', '')}` :
+                                      track.id
+                                );
+                                const streamUrl = track.stream_url || url;
+                                handleStreamExternalAudio({
+                                  id: track.id,
+                                  source: track.source,
+                                  filepath: track.id,
+                                  title: track.title,
+                                  artist: track.artist,
+                                  album: track.album || track.source,
+                                  duration_ms: track.duration_ms,
+                                  artwork_url: track.artwork_url,
+                                  stream_url: streamUrl
+                                }, 'search');
+                                setCoverArt(track.artwork_url);
+                              }} currentTrackId={playerTrack?.id || currentTrackPath} isCurrentlyPlaying={isPlaying} onContextMenu={(e) => openContextMenu(e, track)} onSelectArtist={openArtistPage} />
+                            ))}
+                          </div>
+                        ) : (!hasPlaylists && !hasArtists) ? (
+                          <div className="py-20 text-center text-neutral-500">
+                            <p>No results found for "{searchQuery}"</p>
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
-                    {isSearching ? (
-                      <div className="flex flex-col gap-3">
-                        {[1, 2, 3, 4, 5, 6].map(i => <SkeletonTrack key={i} />)}
-                      </div>
-                    ) : searchResults.length > 0 ? (
-                      <div className="flex flex-col gap-2">
-                        {searchResults.map(track => (
-                          <TrackResult key={track.id} track={track} onPlay={(track) => {
-                            const url = track.stream_url || (
-                              track.source === 'youtube' ? `https://www.youtube.com/watch?v=${track.id.replace('yt-', '')}` :
-                                track.source === 'soundcloud' ? `https://api-v2.soundcloud.com/tracks/${track.id.replace('sc-', '')}` :
-                                  track.id
-                            );
-                            const streamUrl = track.stream_url || url;
-                            handleStreamExternalAudio({
-                              id: track.id,
-                              source: track.source,
-                              filepath: track.id,
-                              title: track.title,
-                              artist: track.artist,
-                              album: track.album || track.source,
-                              duration_ms: track.duration_ms,
-                              artwork_url: track.artwork_url,
-                              stream_url: streamUrl
-                            }, 'search');
-                            setCoverArt(track.artwork_url);
-                          }} currentTrackId={playerTrack?.id || currentTrackPath} isCurrentlyPlaying={isPlaying} onContextMenu={(e) => openContextMenu(e, track)} />
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="py-20 text-center text-neutral-500">
-                        <p>No results found for "{searchQuery}"</p>
-                      </div>
-                    )}
-                  </div>
-                )}
+                  );
+                })()}
               </motion.div>
+            ) : (activeTab === 'artist' && selectedArtistName) ? (
+              <ArtistView
+                key={selectedArtistName}
+                artistName={selectedArtistName}
+                onBack={() => setActiveTab(prevTab || 'browse')}
+                onPlayTrack={(track) => {
+                  handleStreamExternalAudio({
+                    id: track.id,
+                    source: track.source,
+                    filepath: track.id,
+                    title: track.title,
+                    artist: track.artist,
+                    album: track.album || track.source,
+                    duration_ms: track.duration_ms,
+                    artwork_url: track.artwork_url,
+                    stream_url: track.stream_url || track.id
+                  }, `${selectedArtistName} Artist`);
+                  setCoverArt(track.artwork_url);
+                }}
+                onPlayPlaylist={(tracks, title) => {
+                  if (tracks.length > 0) {
+                    const first = tracks[0];
+                    handleStreamExternalAudio({
+                      id: first.id,
+                      source: first.source,
+                      filepath: first.id,
+                      title: first.title,
+                      artist: first.artist,
+                      album: first.album || first.source,
+                      duration_ms: first.duration_ms,
+                      artwork_url: first.artwork_url,
+                      stream_url: first.stream_url || first.id
+                    }, title);
+                    setCoverArt(first.artwork_url);
+                    setQueue(tracks.slice(1));
+                  }
+                }}
+                currentTrackId={playerTrack?.id || currentTrackPath}
+                isPlaying={isPlaying}
+                openContextMenu={openContextMenu}
+                toggleLike={toggleLike}
+                likedTracks={likedTracks}
+                onSelectArtist={openArtistPage}
+              />
             ) : activeTab === 'account' ? (
               <motion.div key="account" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -15 }} className="max-w-4xl mx-auto space-y-8 pb-32">
                 <div className="flex items-center justify-between">
@@ -4256,14 +5389,24 @@ function App() {
 
                     {/* Stats Dashboard */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                      <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-[#151515] flex items-center gap-4">
-                        <div className="p-3 rounded-2xl bg-purple-500/10 text-purple-400">
-                          <History size={24} />
+                      <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-[#151515] flex items-center justify-between">
+                        <div className="flex items-center gap-4">
+                          <div className="p-3 rounded-2xl bg-purple-500/10 text-purple-400">
+                            <History size={24} />
+                          </div>
+                          <div>
+                            <p className="text-xs font-bold text-neutral-400 uppercase tracking-widest">Jump Back In</p>
+                            <p className="text-2xl font-black text-white mt-0.5">{recentlyPlayed.length} Songs Saved</p>
+                          </div>
                         </div>
-                        <div>
-                          <p className="text-xs font-bold text-neutral-400 uppercase tracking-widest">Jump Back In</p>
-                          <p className="text-2xl font-black text-white mt-0.5">{recentlyPlayed.length} Songs Saved</p>
-                        </div>
+                        {recentlyPlayed.length > 0 && (
+                          <button
+                            onClick={handleClearRecentPlays}
+                            className="text-xs font-semibold text-slate-400 hover:text-rose-400 transition-colors px-3 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 flex items-center gap-1.5"
+                          >
+                            <Trash2 size={14} /> Clear History
+                          </button>
+                        )}
                       </div>
 
                       <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-[#151515] flex items-center gap-4">
@@ -4298,6 +5441,30 @@ function App() {
                   </div>
                 </div>
 
+                {/* Section: Playback & Infinite Autoplay */}
+                <div className="space-y-4 pt-2">
+                  <h3 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
+                    <Radio size={20} className="text-emerald-400" /> Playback & Infinite Autoplay
+                  </h3>
+                  <div className="glass-panel p-6 rounded-3xl border border-white/10 bg-slate-900/60 flex items-center justify-between">
+                    <div>
+                      <div className="flex items-center gap-2 text-white font-bold text-base">
+                        <Sparkles size={18} className="text-emerald-400" />
+                        <span>Infinite Autoplay</span>
+                      </div>
+                      <p className="text-xs text-neutral-400 mt-1">
+                        Automatically queue and play similar 320kbps tracks when your playlist or queue ends.
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => setAutoplayEnabled(prev => !prev)}
+                      className={`w-14 h-8 rounded-full transition-colors p-1 flex items-center cursor-pointer ${autoplayEnabled ? 'bg-emerald-500 justify-end' : 'bg-white/10 justify-start'}`}
+                    >
+                      <motion.div layout className="w-6 h-6 rounded-full bg-white shadow-md" />
+                    </button>
+                  </div>
+                </div>
+
 
                 {/* Section 3: Audio Equalizer */}
                 <div className="space-y-4 pt-2">
@@ -4313,7 +5480,7 @@ function App() {
                   <h3 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2">
                     <HardDrive size={20} className="text-cyan-400" /> System & Local Library
                   </h3>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="glass-panel p-5 rounded-3xl border border-white/10 bg-slate-900/60 flex flex-col justify-between h-36">
                       <div>
                         <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Scanned Music Tracks</p>
@@ -4331,6 +5498,16 @@ function App() {
                       </div>
                       <button onClick={() => setActiveTab('liked')} className="text-xs font-bold text-violet-400 hover:underline flex items-center gap-1">
                         <Heart size={14} /> View Liked Songs
+                      </button>
+                    </div>
+
+                    <div className="glass-panel p-5 rounded-3xl border border-white/10 bg-slate-900/60 flex flex-col justify-between h-36">
+                      <div>
+                        <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Recent Play History</p>
+                        <p className="text-3xl font-black text-white mt-2">{recentlyPlayed.length} Tracks</p>
+                      </div>
+                      <button onClick={handleClearRecentPlays} className="text-xs font-bold text-rose-400 hover:underline flex items-center gap-1">
+                        <Trash2 size={14} /> Clear History
                       </button>
                     </div>
 
@@ -4371,7 +5548,7 @@ function App() {
                     className="px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-black font-extrabold text-lg shadow-[0_0_30px_rgba(245,158,11,0.6)] hover:scale-105 active:scale-95 transition-all duration-300 flex items-center gap-3 mx-auto"
                   >
                     <Crown size={22} className="text-black" />
-                    <span>UPGRADE TO PRO FOR $99.99/MO</span>
+                    <span>UPGRADE TO PRO FOR ₹7,999/MO</span>
                   </button>
                 </div>
 
@@ -4381,7 +5558,7 @@ function App() {
                   <div className="glass-panel p-6 rounded-3xl border border-white/10 flex flex-col justify-between hover:border-white/20 transition-all">
                     <div>
                       <span className="text-xs font-bold tracking-widest text-neutral-400 uppercase">Muziso Standard</span>
-                      <h3 className="text-3xl font-black text-white mt-1 mb-2">$0 <span className="text-xs font-normal text-neutral-400">/ forever</span></h3>
+                      <h3 className="text-3xl font-black text-white mt-1 mb-2">₹0 <span className="text-xs font-normal text-neutral-400">/ forever</span></h3>
                       <p className="text-xs text-neutral-400 mb-6">Basic tier for casual listeners.</p>
                       <ul className="space-y-3 text-sm text-slate-300">
                         <li className="flex items-center gap-2"><Check size={16} className="text-emerald-400" /> Unlimited Ad-Free Streaming</li>
@@ -4403,7 +5580,7 @@ function App() {
                     </span>
                     <div>
                       <span className="text-xs font-bold tracking-widest text-amber-300 uppercase">Muziso PRO MAX</span>
-                      <h3 className="text-3xl font-black text-amber-200 mt-1 mb-2">$99.99 <span className="text-xs font-normal text-amber-400/80">/ month</span></h3>
+                      <h3 className="text-3xl font-black text-amber-200 mt-1 mb-2">₹7,999 <span className="text-xs font-normal text-amber-400/80">/ month</span></h3>
                       <p className="text-xs text-amber-200/70 mb-6">For true audio snobs and dimension hoppers.</p>
                       <ul className="space-y-3 text-sm text-slate-200">
                         <li className="flex items-center gap-2"><Sparkles size={16} className="text-amber-400" /> 8K Quantum Audio Processing</li>
@@ -4422,7 +5599,7 @@ function App() {
                   <div className="glass-panel p-6 rounded-3xl border border-purple-500/40 bg-gradient-to-b from-purple-500/10 to-indigo-900/20 flex flex-col justify-between">
                     <div>
                       <span className="text-xs font-bold tracking-widest text-purple-300 uppercase">GOD TIER VIP</span>
-                      <h3 className="text-3xl font-black text-purple-200 mt-1 mb-2">$999 <span className="text-xs font-normal text-purple-400/80">/ month</span></h3>
+                      <h3 className="text-3xl font-black text-purple-200 mt-1 mb-2">₹79,999 <span className="text-xs font-normal text-purple-400/80">/ month</span></h3>
                       <p className="text-xs text-purple-300/70 mb-6">Literally bends the laws of physics for sound.</p>
                       <ul className="space-y-3 text-sm text-slate-300">
                         <li className="flex items-center gap-2"><Zap size={16} className="text-purple-400" /> Teleport Artists To Your Room</li>
@@ -4437,6 +5614,8 @@ function App() {
                   </div>
                 </div>
               </motion.div>
+            ) : activeTab === '404' ? (
+              <NotFoundView onGoHome={() => setActiveTab('listen')} />
             ) : (
               <MusicNews
                 viewMode={viewMode}
@@ -4446,6 +5625,8 @@ function App() {
                 news={trendingNews}
                 playlists={trendingPlaylists}
                 loading={trendingNewsLoading}
+                recentlyPlayed={recentlyPlayed}
+                onClearRecents={handleClearRecentPlays}
                 onSelect={(track) => {
                   const playTrackObj = {
                     id: track.url || `sp-${track.title} ${track.artist}`,
@@ -4486,7 +5667,7 @@ function App() {
           </div>
           <div className="flex flex-col truncate min-w-0">
             <span onClick={() => playerTrack && setIsExpanded(true)} className={`font-bold text-xs md:text-sm truncate hover:underline cursor-pointer transition-colors ${playerTrack ? 'text-white font-black' : 'text-zinc-500 italic'}`}>{playerTrack ? stripExtension(playerTrack.title) : "No song playing"}</span>
-            <span onClick={() => playerTrack && setIsExpanded(true)} className="text-[11px] text-zinc-400 truncate hover:underline cursor-pointer">{playerTrack?.artist || "Muziso Player"}</span>
+            <ArtistLinks artist={playerTrack?.artist || "Muziso Player"} onSelectArtist={openArtistPage} className="text-[11px] text-zinc-400 truncate" />
           </div>
           <button
             onClick={() => playerTrack && toggleLike(playerTrack, lyricsData?.syncedLyrics || lyricsData?.plainLyrics)}
@@ -4499,7 +5680,7 @@ function App() {
         {/* Center: Playback Controls & Progress Bar */}
         <div className="flex flex-col items-center justify-center w-2/4 max-w-xl gap-1">
           <div className="flex items-center gap-5">
-            <button onClick={toggleShuffle} className="p-1 transition-all hover:scale-110" style={{ color: isShuffle ? '#ccff00' : '#71717a' }}>
+            <button onClick={toggleShuffle} className="p-1 transition-all hover:scale-110" style={{ color: isShuffle ? '#ffffff' : '#71717a' }}>
               <Shuffle size={16} />
             </button>
             <button onClick={handlePrevTrack} disabled={!currentTrackPath} className="text-zinc-300 hover:text-white transition-all hover:scale-110 disabled:opacity-40">
@@ -4526,7 +5707,7 @@ function App() {
             </button>
           </div>
 
-          <ProgressBar positionMs={positionMs} durationMs={(durationMs && durationMs > 0) ? durationMs : (positionMs === 0 ? (playerTrack?.duration_ms || 0) : 0)} onSeek={handleSeek} />
+          <ProgressBar positionMs={positionMs} durationMs={(durationMs && durationMs > 0) ? durationMs : (playerTrack?.duration_ms || 0)} onSeek={handleSeek} />
         </div>
 
         {/* Right: Lyrics, Queue, Volume, Fullscreen */}
@@ -4546,12 +5727,67 @@ function App() {
               </span>
             )}
           </button>
+          {/* Sleep Timer Button & Dropdown Popover */}
+          <div className="relative" ref={sleepTimerDropdownRef}>
+            <button
+              onClick={() => setShowSleepTimerModal(prev => !prev)}
+              className={`p-1.5 transition-all relative ${ (sleepTimerSec !== null || sleepTimerEndOnTrack || showSleepTimerModal) ? 'text-white scale-110' : 'text-zinc-400 hover:text-white'}`}
+              title={
+                sleepTimerSec !== null
+                  ? `Sleep Timer active: ${formatSleepTimerString(sleepTimerSec)}`
+                  : sleepTimerEndOnTrack
+                  ? "Sleep Timer active: End of track"
+                  : "Sleep Timer"
+              }
+            >
+              {sleepTimerEndOnTrack ? <Moon size={18} className="text-white animate-pulse" /> : <Clock size={18} />}
+              {sleepTimerSec !== null && (
+                <span className="absolute -top-1.5 -right-2 px-1 py-0.2 rounded-full bg-white text-black font-black text-[8px] min-w-[15px] text-center shadow-lg border border-black/20">
+                  {Math.ceil(sleepTimerSec / 60)}m
+                </span>
+              )}
+              {sleepTimerEndOnTrack && (
+                <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-white animate-ping" />
+              )}
+            </button>
+
+            {/* Anchored Sleep Timer Dropdown Popover */}
+            <AnimatePresence>
+              {showSleepTimerModal && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                  transition={{ duration: 0.15 }}
+                  className="absolute bottom-full right-0 mb-3 w-80 p-4 rounded-2xl bg-[#121212]/98 border border-white/20 shadow-2xl backdrop-blur-2xl z-[160] space-y-4 text-left font-sans text-white"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {renderSleepTimerDropdownContent()}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
           <VolumeControl volume={volume} onChange={setVolume} />
           <button onClick={toggleMiniplayerMode} className="text-zinc-400 hover:text-white p-1.5 transition-colors" title="Miniplayer">
             <Maximize2 size={18} />
           </button>
         </div>
       </footer>
+
+      {/* Sleep Timer Finished Toast Notification */}
+      <AnimatePresence>
+        {sleepToastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: 50, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 50, scale: 0.9 }}
+            className="fixed bottom-24 right-8 z-[200] bg-zinc-900/95 border border-white/20 text-white px-5 py-3.5 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur-xl"
+          >
+            <Moon size={20} className="text-white animate-pulse" />
+            <span className="text-sm font-medium">{sleepToastMsg}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* User Profile Edit & Login Modal */}
       <AnimatePresence>
@@ -4761,7 +5997,7 @@ function App() {
                         }
                       }
                     }}
-                    className="flex-1 bg-black/40 border border-white/10 focus:border-[#ccff00] rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none transition-all"
+                    className="flex-1 bg-black/40 border border-white/10 focus:border-white rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none transition-all"
                   />
                   <button
                     onClick={() => {
@@ -4777,7 +6013,7 @@ function App() {
                       }
                     }}
                     disabled={!newPlaylistName.trim()}
-                    className="px-4 py-2.5 rounded-xl bg-[#ccff00] hover:bg-[#b5e600] disabled:bg-neutral-800 disabled:text-neutral-500 text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
+                    className="px-4 py-2.5 rounded-xl bg-white hover:bg-neutral-200 disabled:bg-neutral-800 disabled:text-neutral-500 text-black font-extrabold text-xs transition-all shadow-md active:scale-95"
                   >
                     Create & Add
                   </button>
@@ -4806,7 +6042,7 @@ function App() {
                           setTimeout(() => setPrankToast(null), 3000);
                           setShowAddToPlaylistModal(null);
                         }}
-                        className={`flex items-center justify-between p-2.5 rounded-xl hover:bg-white/5 cursor-pointer transition-all border ${isAlreadyIn ? 'border-[#ccff00]/25 bg-[#ccff00]/5' : 'border-transparent'}`}
+                        className={`flex items-center justify-between p-2.5 rounded-xl hover:bg-white/5 cursor-pointer transition-all border ${isAlreadyIn ? 'border-white/25 bg-white/5' : 'border-transparent'}`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 bg-neutral-800">
@@ -4824,7 +6060,7 @@ function App() {
                           </div>
                         </div>
                         {isAlreadyIn && (
-                          <span className="text-[#ccff00] text-xs font-bold mr-2">Added</span>
+                          <span className="text-white text-xs font-bold mr-2">Added</span>
                         )}
                       </div>
                     );
@@ -4836,16 +6072,17 @@ function App() {
         )}
       </AnimatePresence>
 
-      {/* Prank Toast Notification */}
+      {/* Toast Notification Popup */}
       <AnimatePresence>
         {prankToast && (
           <motion.div
-            initial={{ y: 50, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 50, opacity: 0 }}
-            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[110] px-6 py-3.5 rounded-2xl bg-amber-400 text-black font-extrabold text-sm shadow-[0_10px_30px_rgba(245,158,11,0.6)] border border-amber-300 flex items-center gap-2.5"
+            initial={{ y: 40, opacity: 0, scale: 0.95 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 40, opacity: 0, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 400, damping: 25 }}
+            className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[350] px-6 py-3 rounded-full bg-zinc-900/90 text-white font-bold text-sm shadow-[0_15px_35px_rgba(0,0,0,0.8)] border border-white/20 backdrop-blur-2xl flex items-center gap-3 tracking-wide"
           >
-            <Sparkles size={20} />
+            <Sparkles size={18} className="text-white shrink-0" />
             <span>{prankToast}</span>
           </motion.div>
         )}
@@ -4853,106 +6090,316 @@ function App() {
 
       {/* Expanded Player Overlay */}
       <AnimatePresence>
-        {isExpanded && playerTrack && (
-          <motion.div
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", bounce: 0, duration: 0.4 }}
-            className="fixed inset-0 z-[100] bg-zinc-950 overflow-hidden flex"
-            style={{
-              ['--theme-accent' as any]: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})`,
-              ['--theme-accent-rgb' as any]: `${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}`
-            }}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={0.8}
-            onDragEnd={(_, info) => {
-              if (info.offset.y > 150 || info.velocity.y > 500) {
-                setIsExpanded(false);
-              }
-            }}
-          >
-            {/* Apple Music Style Blurred Artwork Background */}
-            <div className="absolute inset-0 z-0 overflow-hidden bg-black contain-strict" style={{ transform: 'translateZ(0)' }}>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                transition={{ duration: 1 }}
-                className="absolute inset-[-10%] w-[120%] h-[120%] z-0"
-                style={{
-                  backgroundImage: `url(${playerTrack?.artwork_url || coverArt || ""})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  filter: 'blur(80px) saturate(150%)',
-                  opacity: 0.6
-                }}
-              />
-              <div className="absolute inset-0 bg-black/40 pointer-events-none" />
-            </div>
+        {isExpanded && playerTrack && (() => {
+          const hasLyrics = parsedLyrics.length > 0 || (hasPlainLyrics && !!plainLyricsText);
+          const isLyricsVisible = showLyricsOverlay && hasLyrics;
 
-            <div className="absolute top-8 inset-x-8 z-50 flex justify-between items-center pointer-events-none">
-              <button
-                onClick={() => setIsExpanded(false)}
-                className="p-3 rounded-full bg-black/20 hover:bg-black/40 backdrop-blur-md transition-colors text-white pointer-events-auto shadow-md"
-              >
-                <ChevronDown size={28} />
-              </button>
-
-              <div className="flex items-center gap-2 pointer-events-auto">
-                {getYouTubeVideoId(playerTrack) && (
-                  <button
-                    onClick={() => setVideoMode(!videoMode)}
-                    className={`p-3 rounded-full transition-colors backdrop-blur-md shadow-lg ${videoMode ? 'bg-red-600/80 text-white shadow-[0_0_15px_rgba(239,68,68,0.4)]' : 'bg-black/20 hover:bg-black/40 text-white'}`}
-                    title={videoMode ? 'Hide video' : 'Show music video'}
-                  >
-                    <MonitorPlay size={24} />
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowLyricsOverlay(!showLyricsOverlay)}
-                  className={`p-3 rounded-full transition-colors backdrop-blur-md shadow-lg ${showLyricsOverlay ? 'bg-[var(--theme-accent,#ccff00)] text-black shadow-[0_0_15px_rgba(var(--theme-accent-rgb),0.4)]' : 'bg-black/20 hover:bg-black/40 text-white'}`}
-                  title={showLyricsOverlay ? 'Hide Lyrics' : 'Show Lyrics'}
-                >
-                  <ListMusic size={24} />
-                </button>
+          return (
+            <motion.div
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", bounce: 0, duration: 0.4 }}
+              className="fixed inset-0 z-[100] bg-zinc-950 overflow-hidden flex flex-col"
+              style={{
+                ['--theme-accent' as any]: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})`,
+                ['--theme-accent-rgb' as any]: `${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}`
+              }}
+              drag="y"
+              dragConstraints={{ top: 0, bottom: 0 }}
+              dragElastic={0.8}
+              onDragEnd={(_, info) => {
+                if (info.offset.y > 150 || info.velocity.y > 500) {
+                  setIsExpanded(false);
+                }
+              }}
+            >
+              {/* Animated Multi-layer Ambient Blurred Background */}
+              <div className="absolute inset-0 z-0 overflow-hidden bg-black contain-strict" style={{ transform: 'translateZ(0)' }}>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: 1 }}
+                  className="absolute inset-[-15%] w-[130%] h-[130%] z-0"
+                  style={{
+                    backgroundImage: `url(${playerTrack?.artwork_url || coverArt || ""})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                    filter: 'blur(90px) saturate(180%) brightness(0.65)',
+                    opacity: 0.75
+                  }}
+                />
+                {/* Radial Accent Glow Aura */}
+                <div
+                  className="absolute top-1/4 left-1/3 w-[500px] h-[500px] rounded-full blur-[140px] opacity-40 pointer-events-none transition-all duration-1000"
+                  style={{
+                    backgroundColor: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})`
+                  }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-black/30 via-black/20 to-black/80 pointer-events-none" />
               </div>
-            </div>
 
-            <div className="flex flex-col md:flex-row w-full h-full max-w-[1600px] mx-auto z-10 px-6 md:px-12 pb-32 pt-24 md:pt-28">
-              {/* Left Side / Center: Art & Controls */}
-              <div className={`w-full transition-all duration-500 flex-col items-center justify-center mt-0 md:mt-0 overflow-y-auto md:overflow-visible no-scrollbar gap-4 md:gap-8 ${showLyricsOverlay ? 'md:w-[45%] md:pr-16 hidden md:flex' : 'md:w-full flex'}`}>
-                
-                {/* Artwork */}
-                <div className={`relative flex items-center justify-center transition-all duration-500 shrink-0 mt-0 md:mt-0 mb-0 md:mb-4 contain-strict ${showLyricsOverlay ? 'w-[65vw] max-w-[320px] md:w-[320px] md:max-w-[400px] lg:w-[420px] aspect-square' : 'w-[75vw] max-w-[400px] md:w-[500px] md:max-w-[600px] lg:w-[550px] aspect-square'}`} style={{ transform: 'translateZ(0)' }}>
-                  {videoMode && getYouTubeVideoId(playerTrack) ? (
-                    <div className="relative z-10 w-full h-full rounded-[2.5rem] md:rounded-[3.5rem] shadow-2xl overflow-hidden">
-                      <iframe
-                        ref={(el) => { if (el) { (window as any).__nekobeat_yt_iframe = el; } }}
-                        key={getYouTubeVideoId(playerTrack)!}
-                        src={`https://www.youtube-nocookie.com/embed/${getYouTubeVideoId(playerTrack)}?autoplay=1&mute=1&controls=0&modestbranding=1&rel=0&showinfo=0&loop=0&fs=0&disablekb=1&iv_load_policy=3&playsinline=1&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`}
-                        className="absolute"
-                        style={{ border: 'none', pointerEvents: 'none', top: '-56%', left: '-33%', width: '166%', height: '210%' }}
-                        allow="autoplay; encrypted-media"
-                        title="Music Video"
+              {/* Top Navigation Bar */}
+              <div className="relative z-50 w-full px-6 md:px-12 py-6 flex justify-between items-center shrink-0">
+                <button
+                  onClick={() => setIsExpanded(false)}
+                  className="p-3 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-xl transition-all text-white shadow-xl hover:scale-105 active:scale-95 cursor-pointer"
+                >
+                  <ChevronDown size={24} />
+                </button>
+
+                <div className="hidden md:flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-xl text-[11px] font-black tracking-widest text-white/90 uppercase shadow-lg">
+                  <Sparkles size={13} style={{ color: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` }} />
+                  <span>Now Playing</span>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  {getYouTubeVideoId(playerTrack) && (
+                    <button
+                      onClick={() => setVideoMode(!videoMode)}
+                      className={`p-3 rounded-full transition-all backdrop-blur-xl shadow-lg cursor-pointer ${videoMode ? 'bg-red-600 text-white shadow-[0_0_20px_rgba(239,68,68,0.5)] scale-105' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+                      title={videoMode ? 'Hide Music Video' : 'Show Music Video'}
+                    >
+                      <MonitorPlay size={22} />
+                    </button>
+                  )}
+                  <div className="relative" ref={sleepTimerExpandedRef}>
+                    <button
+                      onClick={() => setShowSleepTimerModal(prev => !prev)}
+                      className={`p-3 rounded-full transition-all backdrop-blur-xl shadow-lg cursor-pointer relative ${ (sleepTimerSec !== null || sleepTimerEndOnTrack || showSleepTimerModal) ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] scale-105' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+                      title="Sleep Timer"
+                    >
+                      {sleepTimerEndOnTrack ? <Moon size={22} className="animate-pulse" /> : <Clock size={22} />}
+                      {sleepTimerSec !== null && (
+                        <span className="absolute -top-1 -right-1 px-1.5 py-0.5 rounded-full bg-black text-white font-black text-[9px] min-w-[16px] text-center shadow-md">
+                          {Math.ceil(sleepTimerSec / 60)}m
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Anchored Sleep Timer Dropdown Popover for Expanded View */}
+                    <AnimatePresence>
+                      {showSleepTimerModal && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                          transition={{ duration: 0.15 }}
+                          className="absolute top-full right-0 mt-3 w-80 p-4 rounded-2xl bg-[#121212]/98 border border-white/20 shadow-2xl backdrop-blur-2xl z-[250] space-y-4 text-left font-sans text-white"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {renderSleepTimerDropdownContent()}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (!hasLyrics && !showLyricsOverlay) {
+                        setPrankToast("No synced lyrics available for this track");
+                        setTimeout(() => setPrankToast(null), 2500);
+                      }
+                      setShowLyricsOverlay(!showLyricsOverlay);
+                    }}
+                    className={`p-3 rounded-full transition-all backdrop-blur-xl shadow-lg cursor-pointer ${showLyricsOverlay ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] scale-105' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+                    title={showLyricsOverlay ? 'Hide Lyrics' : 'Show Lyrics'}
+                  >
+                    <ListMusic size={22} />
+                  </button>
+                  <button
+                    onClick={() => setShowQueueDrawer(!showQueueDrawer)}
+                    className={`p-3 rounded-full transition-all backdrop-blur-xl shadow-lg cursor-pointer ${showQueueDrawer ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] scale-105' : 'bg-white/10 hover:bg-white/20 text-white'}`}
+                    title="Play Queue"
+                  >
+                    <List size={22} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Main Immersive Stage Content */}
+              <div className="flex-1 w-full max-w-[1500px] mx-auto z-10 px-6 md:px-12 pb-16 pt-2 md:pt-4 flex items-center justify-center overflow-hidden">
+                {isLyricsVisible ? (
+                  /* Mode A: Split Karaoke Lyrics Stage */
+                  <div className="flex flex-col md:flex-row w-full h-full items-center justify-between gap-8 md:gap-12">
+                    {/* Left Column: Artwork & Compact Player */}
+                    <div className="w-full md:w-[42%] flex flex-col items-center md:items-start justify-center gap-6">
+                      {/* Artwork Card with Rotating Vinyl */}
+                      <div className="relative w-[65vw] max-w-[320px] md:w-[360px] lg:w-[420px] aspect-square shrink-0">
+                        {/* Ambient Glow Aura */}
+                        <div
+                          className="absolute inset-4 blur-[35px] opacity-80 rounded-3xl z-0 transition-all duration-700"
+                          style={{
+                            backgroundImage: `url(${playerTrack?.artwork_url || coverArt || ""})`,
+                            backgroundSize: 'cover'
+                          }}
+                        />
+
+                        {/* Rotating Vinyl Record Peeking Out Behind Cover (Matching Image 2) */}
+                        <motion.div
+                          animate={{ rotate: isPlaying ? 360 : 0 }}
+                          transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+                          className="absolute left-[44%] md:left-[50%] top-[3%] w-[94%] h-[94%] rounded-full bg-[radial-gradient(circle_at_center,#1f1f22_0%,#141416_30%,#0c0c0e_65%,#040405_100%)] border border-zinc-500/60 shadow-[0_25px_60px_rgba(0,0,0,0.95)] flex items-center justify-center pointer-events-none z-0 transition-all duration-700 overflow-hidden"
+                        >
+                          {/* Conic & Radial Gloss Glare Reflection Sheen Lines */}
+                          <div
+                            className="absolute inset-0 pointer-events-none z-10 opacity-70"
+                            style={{
+                              background: 'conic-gradient(from 45deg, rgba(255,255,255,0.22) 0deg, rgba(255,255,255,0.02) 45deg, transparent 90deg, rgba(255,255,255,0.18) 180deg, rgba(255,255,255,0.02) 225deg, transparent 270deg, rgba(255,255,255,0.22) 360deg)'
+                            }}
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-tr from-white/15 via-transparent to-white/20 pointer-events-none z-10 opacity-60" />
+
+                          {/* Concentric Microgroove Bands & Rings */}
+                          <div className="w-[94%] h-[94%] rounded-full border border-white/10 flex items-center justify-center relative shadow-inner">
+                            <div className="w-[86%] h-[86%] rounded-full border border-white/10 flex items-center justify-center">
+                              <div className="w-[78%] h-[78%] rounded-full border border-white/15 flex items-center justify-center">
+                                <div className="w-[70%] h-[70%] rounded-full border border-white/10 flex items-center justify-center">
+                                  <div className="w-[62%] h-[62%] rounded-full border border-white/15 flex items-center justify-center">
+                                    <div className="w-[54%] h-[54%] rounded-full border border-white/20 flex items-center justify-center">
+                                      
+                                      {/* Center Charcoal Record Label (Matching Image 2) */}
+                                      <div className="w-[48%] h-[48%] rounded-full bg-[#161616] border-2 border-zinc-700/90 shadow-[inset_0_2px_8px_rgba(0,0,0,0.9)] relative flex items-center justify-center overflow-hidden">
+                                        <div className="absolute inset-1 rounded-full border border-white/10 pointer-events-none" />
+                                        <img src={logoImg} className="w-[68%] h-[68%] object-contain filter drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] brightness-125 opacity-100" alt="Muziso" />
+                                        <div className="absolute w-3.5 h-3.5 rounded-full bg-zinc-950 border border-zinc-500/80 z-20 shadow-[inset_0_1px_3px_rgba(0,0,0,0.9)]" />
+                                      </div>
+
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </motion.div>
+
+                        {/* Main Album Art Cover */}
+                        <motion.div
+                          whileHover={{ scale: 1.02 }}
+                          className={`relative z-10 w-full h-full rounded-[2.5rem] md:rounded-[3rem] overflow-hidden transition-all duration-700 border border-white/15 ${isPlaying ? 'shadow-[0_25px_60px_rgba(0,0,0,0.8)] scale-100' : 'scale-95 opacity-90'}`}
+                        >
+                          <img src={playerTrack?.artwork_url || coverArt || ""} className="w-full h-full object-cover" alt="Album Art" />
+                        </motion.div>
+                      </div>
+
+                      {/* Track Details & Controls */}
+                      <div className="w-full max-w-[420px] flex flex-col gap-4 text-left">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0 flex-1">
+                            <h2 className="font-display font-black text-white text-2xl md:text-3xl lg:text-4xl truncate tracking-tight">{stripExtension(playerTrack.title)}</h2>
+                            <ArtistLinks artist={playerTrack.artist} onSelectArtist={(art) => { openArtistPage(art); setIsExpanded(false); }} className="text-white/70 font-semibold text-sm md:text-lg truncate block mt-1" />
+                          </div>
+                          <button
+                            onClick={() => toggleLike(playerTrack, lyricsData?.syncedLyrics || lyricsData?.plainLyrics)}
+                            className="p-3 focus:outline-none hover:scale-110 active:scale-95 transition-transform bg-white/10 hover:bg-white/20 rounded-full shrink-0"
+                          >
+                            <Heart
+                              size={24}
+                              fill={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : "none"}
+                              className={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? "transition-colors" : "text-white/80 hover:text-white"}
+                              style={{
+                                color: likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : undefined
+                              }}
+                            />
+                          </button>
+                        </div>
+
+                        <ExpandedProgressBar positionMs={positionMs} durationMs={(durationMs && durationMs > 0) ? durationMs : (playerTrack?.duration_ms || 0)} onSeek={handleSeek} />
+
+                        {/* Player Controls Bar */}
+                        <div className="flex items-center justify-between w-full pt-2">
+                          <button onClick={toggleShuffle} style={{ color: isShuffle ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)' }} className="p-2 hover:scale-110"><Shuffle size={20} /></button>
+                          <div className="flex items-center gap-6">
+                            <button onClick={handlePrevTrack} disabled={!currentTrackPath} className="text-white/80 hover:text-white hover:scale-110 disabled:opacity-40"><SkipBack size={26} fill="currentColor" /></button>
+                            <button
+                              onClick={togglePause}
+                              disabled={!currentTrackPath}
+                              className="w-14 h-14 rounded-full flex items-center justify-center transition-all shadow-xl hover:scale-105 text-black cursor-pointer"
+                              style={{
+                                backgroundColor: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})`,
+                                color: (dynamicTheme.r * 0.299 + dynamicTheme.g * 0.587 + dynamicTheme.b * 0.114) > 150 ? 'black' : 'white',
+                                boxShadow: `0 8px 30px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.5)`
+                              }}
+                            >
+                              {isBuffering ? <div className="w-6 h-6 border-3 border-current border-t-transparent rounded-full animate-spin" /> : isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-1" />}
+                            </button>
+                            <button onClick={handleNextTrack} disabled={!currentTrackPath} className="text-white/80 hover:text-white hover:scale-110 disabled:opacity-40"><SkipForward size={26} fill="currentColor" /></button>
+                          </div>
+                          <button onClick={toggleRepeat} style={{ color: repeatMode !== 'off' ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)' }} className="p-2 hover:scale-110">{repeatMode === 'one' ? <Repeat1 size={20} /> : <Repeat size={20} />}</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Column: Floating Borderless Lyrics Stage */}
+                    <div className="w-full md:w-[55%] h-full flex flex-col relative overflow-hidden">
+                      <LyricsDisplay
+                        parsedLyrics={parsedLyrics}
+                        activeLyricIndex={activeLyricIndex}
+                        hasPlainLyrics={hasPlainLyrics}
+                        plainLyricsText={plainLyricsText}
+                        lyricsOffsetMs={lyricsOffsetMs}
+                        onOffsetChange={handleLyricsOffsetChange}
+                        onUploadLyrics={handleUploadLyrics}
+                        onSeekLine={(timeMs) => seek(timeMs)}
                       />
                     </div>
-                  ) : (
-                    <>
+                  </div>
+                ) : (
+                  /* Mode B: Center Stage Vinyl Studio View */
+                  <div className="flex flex-col items-center justify-center w-full max-w-[650px] mx-auto text-center gap-8 py-4">
+                    {/* Vinyl Sleeve & Album Cover Stage */}
+                    <div className="relative flex items-center justify-center w-[75vw] max-w-[360px] md:w-[440px] aspect-square shrink-0">
+                      {/* Ambient Glow Aura */}
                       <div
-                        className="absolute inset-x-8 bottom-[-5%] top-8 opacity-[0.85] blur-[40px] z-0 pointer-events-none transition-all duration-700"
+                        className="absolute inset-6 blur-[50px] opacity-75 rounded-[3rem] z-0 transition-all duration-1000"
                         style={{
-                          willChange: 'transform, opacity',
                           backgroundImage: `url(${playerTrack?.artwork_url || coverArt || ""})`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                          borderRadius: '2rem'
+                          backgroundSize: 'cover'
                         }}
                       />
+
+                      {/* Rotating Vinyl Record Peeking Out Behind Cover (Matching Image 2) */}
+                      <motion.div
+                        animate={{ rotate: isPlaying ? 360 : 0 }}
+                        transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
+                        className="absolute left-[44%] md:left-[50%] top-[3%] w-[94%] h-[94%] rounded-full bg-[radial-gradient(circle_at_center,#1f1f22_0%,#141416_30%,#0c0c0e_65%,#040405_100%)] border border-zinc-500/60 shadow-[0_25px_60px_rgba(0,0,0,0.95)] flex items-center justify-center pointer-events-none z-0 transition-all duration-700 overflow-hidden"
+                      >
+                        {/* Conic & Radial Gloss Glare Reflection Sheen Lines */}
+                        <div
+                          className="absolute inset-0 pointer-events-none z-10 opacity-70"
+                          style={{
+                            background: 'conic-gradient(from 45deg, rgba(255,255,255,0.22) 0deg, rgba(255,255,255,0.02) 45deg, transparent 90deg, rgba(255,255,255,0.18) 180deg, rgba(255,255,255,0.02) 225deg, transparent 270deg, rgba(255,255,255,0.22) 360deg)'
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-tr from-white/15 via-transparent to-white/20 pointer-events-none z-10 opacity-60" />
+
+                        {/* Concentric Microgroove Bands & Rings */}
+                        <div className="w-[94%] h-[94%] rounded-full border border-white/10 flex items-center justify-center relative shadow-inner">
+                          <div className="w-[86%] h-[86%] rounded-full border border-white/10 flex items-center justify-center">
+                            <div className="w-[78%] h-[78%] rounded-full border border-white/15 flex items-center justify-center">
+                              <div className="w-[70%] h-[70%] rounded-full border border-white/10 flex items-center justify-center">
+                                <div className="w-[62%] h-[62%] rounded-full border border-white/15 flex items-center justify-center">
+                                  <div className="w-[54%] h-[54%] rounded-full border border-white/20 flex items-center justify-center">
+                                    
+                                    {/* Center Charcoal Record Label (Matching Image 2) */}
+                                    <div className="w-[48%] h-[48%] rounded-full bg-[#161616] border-2 border-zinc-700/90 shadow-[inset_0_2px_8px_rgba(0,0,0,0.9)] relative flex items-center justify-center overflow-hidden">
+                                      <div className="absolute inset-1 rounded-full border border-white/10 pointer-events-none" />
+                                      <img src={logoImg} className="w-[68%] h-[68%] object-contain filter drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] brightness-125 opacity-100" alt="Muziso" />
+                                      <div className="absolute w-3.5 h-3.5 rounded-full bg-zinc-950 border border-zinc-500/80 z-20 shadow-[inset_0_1px_3px_rgba(0,0,0,0.9)]" />
+                                    </div>
+
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </motion.div>
+
+                      {/* Main Album Art Sleeve */}
                       <motion.div
                         layoutId="album-art"
-                        whileHover={{ scale: 1.02 }}
-                        className={`relative z-10 w-full h-full rounded-[2.5rem] md:rounded-3xl lg:rounded-[3rem] overflow-hidden transition-all duration-700 ${isPlaying ? 'scale-100 shadow-[0_20px_50px_rgba(0,0,0,0.6)]' : 'scale-95 shadow-xl opacity-90'}`}
+                        whileHover={{ scale: 1.03 }}
+                        className={`relative z-10 w-full h-full rounded-[2.5rem] md:rounded-[3rem] overflow-hidden border border-white/20 transition-all duration-700 ${isPlaying ? 'shadow-[0_30px_70px_rgba(0,0,0,0.9)] scale-100' : 'scale-95 opacity-90 shadow-2xl'}`}
                         drag="x"
                         dragConstraints={{ left: 0, right: 0 }}
                         dragElastic={0.4}
@@ -4961,119 +6408,67 @@ function App() {
                           else if (info.offset.x < -100) handleNextTrack();
                         }}
                       >
-                        <img src={playerTrack?.artwork_url || coverArt || ""} className="w-full h-full object-cover" style={{ borderRadius: 'inherit' }} alt="Album Art" />
+                        <img src={playerTrack?.artwork_url || coverArt || ""} className="w-full h-full object-cover" alt="Album Art" />
                       </motion.div>
-                    </>
-                  )}
-                </div>
-
-                {/* Title & Controls Wrapper */}
-                <div className={`w-full flex flex-col transition-all duration-500 ${showLyricsOverlay ? 'max-w-[420px]' : 'max-w-[550px]'}`}>
-                  {/* Titles */}
-                  <div className="w-full flex items-center justify-between text-left shrink-0 relative z-20 mt-2 md:mt-4 mb-2">
-                    <div className="truncate flex-1 min-w-0 pr-2">
-                      <h2 className={`font-display font-black text-white mb-1.5 truncate drop-shadow-lg tracking-tight leading-none transition-all ${showLyricsOverlay ? 'text-3xl md:text-3xl' : 'text-3xl md:text-5xl'}`}>{stripExtension(playerTrack.title)}</h2>
-                      <p className={`text-white/70 font-semibold font-sans truncate drop-shadow-sm tracking-wide mt-1 transition-all ${showLyricsOverlay ? 'text-lg md:text-xl' : 'text-xl md:text-2xl'}`}>{playerTrack.artist}</p>
                     </div>
-                    <button
-                      onClick={() => toggleLike(playerTrack, lyricsData?.syncedLyrics || lyricsData?.plainLyrics)}
-                      className="p-3 ml-2 focus:outline-none hover:scale-110 active:scale-95 transition-transform bg-white/5 hover:bg-white/10 rounded-full"
-                    >
-                      {isLiking[playerTrack.id || playerTrack.stream_url || ''] ? (
-                        <div className="w-6 h-6 border-2 border-[var(--theme-accent,#1db954)] border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <Heart
-                          size={28}
-                          fill={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : "none"}
-                          className={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? "transition-colors" : "text-white/80 hover:text-white"}
-                          style={{
-                            color: likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : undefined,
-                            filter: likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `drop-shadow(0 0 10px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.8))` : undefined
-                          }}
-                        />
-                      )}
-                    </button>
-                  </div>
 
-                  {/* Controls */}
-                  <div className="w-full flex flex-col items-center justify-center gap-6 mt-6 md:mt-8 px-4 md:px-0">
-                    <ExpandedProgressBar positionMs={positionMs} durationMs={(durationMs && durationMs > 0) ? durationMs : (positionMs === 0 ? (playerTrack?.duration_ms || 0) : 0)} onSeek={handleSeek} />
-                    
-                    <div className="flex items-center gap-6 md:gap-8 w-full justify-between px-2">
-                      <button
-                        onClick={toggleShuffle}
-                        title={isShuffle ? "Shuffle On" : "Shuffle Off"}
-                        className="p-2 rounded-full transition-all hover:scale-110 active:scale-95"
-                        style={{
-                          color: isShuffle ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)',
-                          filter: isShuffle ? `drop-shadow(0 0 8px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.6))` : undefined
-                        }}
-                      >
-                        <Shuffle size={22} />
-                      </button>
-                      
-                      <div className="flex items-center gap-6 md:gap-8">
-                        <button onClick={handlePrevTrack} disabled={!currentTrackPath} aria-label="Previous" className="text-white/80 hover:text-white transition-colors hover:scale-110 active:scale-95 disabled:opacity-50"><SkipBack size={32} fill="currentColor" /></button>
+                    {/* Title, Artist & Actions */}
+                    <div className="w-full flex flex-col items-center gap-2">
+                      <div className="flex items-center gap-3 justify-center w-full px-4">
+                        <h2 className="font-display font-black text-white text-3xl md:text-5xl truncate tracking-tight drop-shadow-md max-w-[500px]">
+                          {stripExtension(playerTrack.title)}
+                        </h2>
+                        <button
+                          onClick={() => toggleLike(playerTrack, lyricsData?.syncedLyrics || lyricsData?.plainLyrics)}
+                          className="p-3 focus:outline-none hover:scale-110 active:scale-95 transition-transform bg-white/10 hover:bg-white/20 rounded-full shrink-0"
+                        >
+                          <Heart
+                            size={26}
+                            fill={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : "none"}
+                            className={likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? "transition-colors" : "text-white/80 hover:text-white"}
+                            style={{
+                              color: likedTracks.some(t => t.id === (playerTrack.id || playerTrack.stream_url)) ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : undefined
+                            }}
+                          />
+                        </button>
+                      </div>
+                      <ArtistLinks artist={playerTrack.artist} onSelectArtist={(art) => { openArtistPage(art); setIsExpanded(false); }} className="text-white/70 font-semibold text-lg md:text-xl truncate tracking-wide" />
+                    </div>
+
+                    {/* Controls & Progress Bar */}
+                    <div className="w-full flex flex-col items-center gap-6 px-4 md:px-8">
+                      <ExpandedProgressBar positionMs={positionMs} durationMs={(durationMs && durationMs > 0) ? durationMs : (playerTrack?.duration_ms || 0)} onSeek={handleSeek} />
+
+                      {/* Control Panel */}
+                      <div className="flex items-center gap-8 justify-center w-full pt-2">
+                        <button onClick={toggleShuffle} style={{ color: isShuffle ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)' }} className="p-3 rounded-full hover:bg-white/10 hover:scale-110 transition-all"><Shuffle size={22} /></button>
+                        <button onClick={handlePrevTrack} disabled={!currentTrackPath} className="p-3 text-white/80 hover:text-white hover:scale-110 disabled:opacity-40 transition-all"><SkipBack size={32} fill="currentColor" /></button>
                         <button
                           onClick={togglePause}
                           disabled={!currentTrackPath}
-                          aria-label={isPlaying ? "Pause" : "Play"}
-                          className="w-16 h-16 md:w-20 md:h-20 rounded-full flex items-center justify-center transition-all shadow-xl hover:scale-105 active:scale-95 text-black"
+                          className="w-18 h-18 md:w-20 md:h-20 rounded-full flex items-center justify-center transition-all shadow-2xl hover:scale-105 text-black cursor-pointer"
                           style={{
                             backgroundColor: `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})`,
                             color: (dynamicTheme.r * 0.299 + dynamicTheme.g * 0.587 + dynamicTheme.b * 0.114) > 150 ? 'black' : 'white',
-                            boxShadow: `0 8px 32px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.4)`
+                            boxShadow: `0 10px 40px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.55)`
                           }}
                         >
-                          {isBuffering ? (
-                            <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin" />
-                          ) : isPlaying ? (
-                            <Pause size={28} fill="currentColor" />
-                          ) : (
-                            <Play size={28} fill="currentColor" className="ml-1.5" />
-                          )}
+                          {isBuffering ? <div className="w-8 h-8 border-4 border-current border-t-transparent rounded-full animate-spin" /> : isPlaying ? <Pause size={30} fill="currentColor" /> : <Play size={30} fill="currentColor" className="ml-1.5" />}
                         </button>
-                        <button onClick={handleNextTrack} disabled={!currentTrackPath} aria-label="Next" className="text-white/80 hover:text-white transition-colors hover:scale-110 active:scale-95 disabled:opacity-50"><SkipForward size={32} fill="currentColor" /></button>
+                        <button onClick={handleNextTrack} disabled={!currentTrackPath} className="p-3 text-white/80 hover:text-white hover:scale-110 disabled:opacity-40 transition-all"><SkipForward size={32} fill="currentColor" /></button>
+                        <button onClick={toggleRepeat} style={{ color: repeatMode !== 'off' ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)' }} className="p-3 rounded-full hover:bg-white/10 hover:scale-110 transition-all">{repeatMode === 'one' ? <Repeat1 size={22} /> : <Repeat size={22} />}</button>
                       </div>
 
-                      <button
-                        onClick={toggleRepeat}
-                        title={repeatMode === 'one' ? 'Repeat Track (One)' : repeatMode === 'all' ? 'Repeat All (Queue)' : 'Repeat Off'}
-                        className="p-2 rounded-full transition-all relative hover:scale-110 active:scale-95"
-                        style={{
-                          color: repeatMode !== 'off' ? `rgb(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b})` : 'rgba(255, 255, 255, 0.4)',
-                          filter: repeatMode !== 'off' ? `drop-shadow(0 0 8px rgba(${dynamicTheme.r}, ${dynamicTheme.g}, ${dynamicTheme.b}, 0.6))` : undefined
-                        }}
-                      >
-                        {repeatMode === 'one' ? <Repeat1 size={22} /> : <Repeat size={22} />}
-                      </button>
-                    </div>
-
-                    <div className="mt-4 scale-110 hidden md:flex w-full px-8">
-                      <VolumeControl volume={volume} onChange={setVolume} />
+                      <div className="w-full flex items-center justify-center pt-2 hidden md:flex">
+                        <ExpandedVolumeControl volume={volume} onChange={setVolume} />
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
               </div>
-
-              {/* Right Side: Lyrics Glass Panel */}
-              <div className={`w-full md:w-[55%] flex-col h-full relative transition-all duration-500 ease-in-out ${showLyricsOverlay ? 'flex opacity-100 translate-x-0' : 'hidden md:flex opacity-0 translate-x-12 pointer-events-none absolute right-0 top-0 bottom-0'}`}>
-                {/* Glassmorphic Container for Lyrics */}
-                <div className="w-full h-full rounded-[2rem] md:rounded-[3rem] bg-black/20 backdrop-blur-3xl shadow-[0_0_40px_rgba(0,0,0,0.3)] border border-white/5 overflow-hidden">
-                  <LyricsDisplay
-                    parsedLyrics={parsedLyrics}
-                    activeLyricIndex={activeLyricIndex}
-                    hasPlainLyrics={hasPlainLyrics}
-                    plainLyricsText={plainLyricsText}
-                    lyricsOffsetMs={lyricsOffsetMs}
-                    onOffsetChange={handleLyricsOffsetChange}
-                    onUploadLyrics={handleUploadLyrics}
-                  />
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          );
+        })()}
       </AnimatePresence>
 
       {/* ── Song Right-Click Context Menu ── */}
@@ -5111,6 +6506,8 @@ function App() {
         }}
         currentTrack={playerTrack}
         autoplayTrack={getAutoplayTrack()}
+        autoplayEnabled={autoplayEnabled}
+        autoplayRecommendations={autoplayRecommendations}
         onPlayAutoplayTrack={(track) => {
           if (!track.source || track.source === 'local') {
             playTrack(track.filepath);
@@ -5191,7 +6588,9 @@ function PlayQueueDrawer({
   onPlayQueuedTrack,
   currentTrack,
   autoplayTrack,
-  onPlayAutoplayTrack
+  onPlayAutoplayTrack,
+  autoplayEnabled = true,
+  autoplayRecommendations = []
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -5202,6 +6601,8 @@ function PlayQueueDrawer({
   currentTrack: any;
   autoplayTrack: any;
   onPlayAutoplayTrack: (track: any) => void;
+  autoplayEnabled?: boolean;
+  autoplayRecommendations?: any[];
 }) {
   if (!isOpen) return null;
 
@@ -5272,7 +6673,7 @@ function PlayQueueDrawer({
           <div className="space-y-2">
             <span className="text-[10px] font-extrabold uppercase tracking-widest text-zinc-400 px-1">Up Next</span>
 
-            {queue.length === 0 && !autoplayTrack ? (
+            {queue.length === 0 && !autoplayTrack && (!autoplayEnabled || autoplayRecommendations.length === 0) ? (
               <div className="p-5 text-center rounded-xl bg-zinc-900/60 border border-dashed border-white/10 space-y-1">
                 <ListMusic size={24} className="mx-auto text-zinc-500 opacity-60" />
                 <p className="text-xs font-semibold text-zinc-300">Your Queue is Empty</p>
@@ -5334,6 +6735,43 @@ function PlayQueueDrawer({
                       </p>
                     </div>
                     <div className="text-[10px] font-bold text-zinc-500 pr-2 shrink-0">Next</div>
+                  </div>
+                )}
+
+                {/* AUTOPLAY RECOMMENDATIONS LIST */}
+                {autoplayEnabled && autoplayRecommendations && autoplayRecommendations.length > 0 && (
+                  <div className="pt-3 border-t border-white/10 space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-400">
+                        Autoplay (Similar Hits)
+                      </span>
+                      <span className="text-[9px] text-zinc-500 font-bold">{autoplayRecommendations.length} ready</span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {autoplayRecommendations.slice(0, 8).map((track, idx) => (
+                        <div
+                          key={(track.id || track.title) + '-auto-' + idx}
+                          className="group flex items-center gap-2.5 p-2 rounded-xl bg-emerald-950/20 hover:bg-emerald-900/40 border border-emerald-500/10 hover:border-emerald-500/30 transition-all cursor-pointer"
+                          onClick={() => onPlayAutoplayTrack(track)}
+                        >
+                          <div className="w-9 h-9 rounded-lg bg-zinc-900 overflow-hidden shrink-0 border border-white/10">
+                            <img
+                              src={track.artwork_url || track.artwork || `https://picsum.photos/seed/${encodeURIComponent(track.title || '')}/200`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                              alt=""
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="text-xs font-bold text-white truncate leading-tight group-hover:text-emerald-200">{stripExtension(track.title)}</p>
+                            <p className="text-[10px] text-zinc-400 truncate mt-0.5">{track.artist || 'JioSaavn Autoplay'}</p>
+                          </div>
+                          <div className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[9px] font-bold text-emerald-400 shrink-0">
+                            Autoplay
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -5636,7 +7074,7 @@ function QuickPlayCard({ track, onPlay, isPlaying, isCurrentTrack, onContextMenu
 }
 
 
-function TrackResult({ track, onPlay, currentTrackId, isCurrentlyPlaying, onContextMenu }: { track: AggregatedTrack; onPlay: (track: AggregatedTrack) => void; currentTrackId: string | null; isCurrentlyPlaying: boolean; onContextMenu?: (e: React.MouseEvent) => void }) {
+function TrackResult({ track, onPlay, onHover, currentTrackId, isCurrentlyPlaying, onContextMenu, onSelectArtist }: { track: AggregatedTrack; onPlay: (track: AggregatedTrack) => void; onHover?: (track: AggregatedTrack) => void; currentTrackId: string | null; isCurrentlyPlaying: boolean; onContextMenu?: (e: React.MouseEvent) => void; onSelectArtist?: (artist: string) => void }) {
   const isCurrentTrack = currentTrackId === track.id;
 
   const handlePlay = (e: React.MouseEvent) => {
@@ -5644,13 +7082,16 @@ function TrackResult({ track, onPlay, currentTrackId, isCurrentlyPlaying, onCont
     onPlay(track);
   };
 
-
+  const handleMouseEnter = () => {
+    if (onHover) onHover(track);
+  };
 
   return (
     <motion.div
       initial={{ opacity: 0, x: -10 }}
       animate={{ opacity: 1, x: 0 }}
       onClick={handlePlay}
+      onMouseEnter={handleMouseEnter}
       onContextMenu={onContextMenu}
       className={`group flex items-center gap-4 p-3 rounded-2xl bg-zinc-900/20 hover:bg-white/5 border transition-all cursor-pointer relative
                   ${isCurrentTrack ? 'border-[var(--color-neon-yellow)]/50 bg-white/5' : 'border-transparent hover:border-white/10'}`}
@@ -5660,7 +7101,7 @@ function TrackResult({ track, onPlay, currentTrackId, isCurrentlyPlaying, onCont
       </div>
       <div className="flex-1 truncate">
         <h4 className={`font-black truncate ${isCurrentTrack ? 'text-[var(--color-neon-yellow)]' : 'text-white'}`}>{stripExtension(track.title)}</h4>
-        <p className="text-xs text-white/50 tracking-wide font-medium truncate">{track.artist}</p>
+        <ArtistLinks artist={track.artist} onSelectArtist={onSelectArtist} className="text-xs text-white/50 tracking-wide font-medium truncate block" />
       </div>
 
       {/* Hover Actions */}
@@ -5688,6 +7129,389 @@ function SkeletonTrack() {
         <div className="h-3 bg-white/10 rounded w-1/2" />
       </div>
     </div>
+  );
+}
+
+interface SpotifyDiscographyResponse {
+  artist_id: string;
+  artist_name: string;
+  avatar_url?: string;
+  top_tracks: AggregatedTrack[];
+  discography: AggregatedTrack[];
+}
+
+function getSmartDedupKey(title: string, artist: string): string {
+  const versionKeywords = [
+    "remix", "reprise", "unplugged", "lofi", "lo-fi", "extended", "instrumental",
+    "karaoke", "acoustic", "cover", "live", "demo", "edit", "mix", "club",
+    "version", "dubbed", "slowed", "reverb", "speed",
+    "tamil", "telugu", "hindi", "malayalam", "kannada", "english", "japanese", "korean",
+    "ver 2", "v2", "part 2", "pt 2"
+  ];
+
+  let cleanTitleParts: string[] = [];
+  let currentPart = '';
+  let inTag = false;
+  let tagContent = '';
+
+  for (const c of title || '') {
+    if (c === '(' || c === '[') {
+      if (currentPart.trim()) {
+        cleanTitleParts.push(currentPart.trim());
+        currentPart = '';
+      }
+      inTag = true;
+      tagContent = '';
+    } else if (c === ')' || c === ']') {
+      if (inTag) {
+        const tagLower = tagContent.toLowerCase();
+        if (versionKeywords.some(kw => tagLower.includes(kw))) {
+          cleanTitleParts.push(tagLower);
+        }
+        inTag = false;
+        tagContent = '';
+      }
+    } else {
+      if (inTag) {
+        tagContent += c;
+      } else {
+        currentPart += c;
+      }
+    }
+  }
+  if (currentPart.trim()) {
+    cleanTitleParts.push(currentPart.trim());
+  }
+
+  const normTitle = cleanTitleParts.join(' ').toLowerCase().replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
+  const primaryArtist = (artist || '').split(',')[0].toLowerCase().trim();
+  return `${normTitle}-${primaryArtist}`;
+}
+
+function ArtistView({
+  artistName,
+  onBack,
+  onPlayTrack,
+  onPlayPlaylist,
+  currentTrackId,
+  isPlaying,
+  openContextMenu,
+  toggleLike,
+  likedTracks,
+  onSelectArtist
+}: {
+  artistName: string;
+  onBack: () => void;
+  onPlayTrack: (track: AggregatedTrack) => void;
+  onPlayPlaylist: (tracks: AggregatedTrack[], title: string) => void;
+  currentTrackId: string | null;
+  isPlaying: boolean;
+  openContextMenu: (e: React.MouseEvent, track: ContextMenuTrack) => void;
+  toggleLike: (track: any, lyrics?: string) => void;
+  likedTracks: any[];
+  onSelectArtist?: (artistName: string) => void;
+}) {
+  const [allSongs, setAllSongs] = useState<AggregatedTrack[]>([]);
+  const [artistPhoto, setArtistPhoto] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [displayLimit, setDisplayLimit] = useState(30);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [currentPage, setCurrentPage] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    setLoading(true);
+    setImgError(false);
+
+    const lowerName = artistName.toLowerCase().trim();
+
+    const strictFilter = (t: AggregatedTrack) => {
+      if (!t || !t.artist) return false;
+      const a = t.artist.toLowerCase();
+      const target = lowerName;
+      if (a.includes(target) || target.includes(a)) return true;
+      const parts = a.split(/[,&/|]/).map(p => p.trim());
+      return parts.some(p => p.includes(target) || target.includes(p));
+    };
+
+    invoke<any>('fetch_artist_top_hits', { artistName, source: 'all' })
+      .then(async (data) => {
+        if (!isMounted) return;
+        let photo = data?.avatar_url;
+        if (!photo || photo.includes?.('default_artist') || photo.includes?.('static-assets') || photo.includes?.('film_camera')) {
+          try {
+            const spPhoto = await invoke<string>('fetch_spotify_artist_image', { artistName });
+            if (spPhoto && isMounted) photo = spPhoto;
+          } catch {}
+        }
+        if (photo) setArtistPhoto(photo);
+        let top: AggregatedTrack[] = data?.top_tracks || [];
+        let all: AggregatedTrack[] = data?.all_tracks || [];
+
+        top = top.filter(strictFilter);
+        all = all.filter(strictFilter);
+
+        // Deduplicate top and all into a single allSongs collection by smart version-preserving key
+        const combined = [...top, ...all];
+        const seen = new Set<string>();
+        const uniqueSongs: AggregatedTrack[] = [];
+        for (const t of combined) {
+          const key = getSmartDedupKey(t.title, t.artist);
+          if (!seen.has(key)) {
+            seen.add(key);
+            uniqueSongs.push(t);
+          }
+        }
+
+        // If discography is empty, query for artist songs
+        if (uniqueSongs.length === 0) {
+          try {
+            const searchResults = await invoke<AggregatedTrack[]>('search_external', {
+              query: `${artistName} official album`,
+              source: 'all',
+              page: 0
+            });
+            if (isMounted) {
+              const filtered = searchResults.filter(strictFilter);
+              setAllSongs(filtered);
+            }
+          } catch {}
+        } else {
+          setAllSongs(uniqueSongs);
+        }
+
+        setLoading(false);
+      })
+      .catch(async () => {
+        try {
+          const discogResults = await invoke<AggregatedTrack[]>('search_external', { query: `${artistName} official album`, source: 'all', page: 0 });
+          if (isMounted) {
+            const filtered = discogResults.filter(strictFilter);
+            setAllSongs(filtered);
+            setLoading(false);
+          }
+        } catch {
+          if (isMounted) setLoading(false);
+        }
+      });
+
+    return () => { isMounted = false; };
+  }, [artistName]);
+
+  const handleLoadMore = async () => {
+    if (displayLimit + 30 < allSongs.length) {
+      setDisplayLimit(prev => prev + 30);
+      return;
+    }
+
+    setLoadingMore(true);
+    const nextPage = currentPage + 1;
+    try {
+      const lowerName = artistName.toLowerCase().trim();
+      const strictFilter = (t: AggregatedTrack) => {
+        if (!t || !t.artist) return false;
+        const a = t.artist.toLowerCase();
+        const target = lowerName.trim();
+        if (a.includes(target) || target.includes(a)) return true;
+        const parts = a.split(/[,&/|]/).map(p => p.trim());
+        return parts.some(p => p.includes(target) || target.includes(p));
+      };
+
+      const newTracks = await invoke<AggregatedTrack[]>('search_external', {
+        query: `${artistName} songs`,
+        source: 'all',
+        page: nextPage
+      });
+
+      const filtered = newTracks.filter(strictFilter);
+      if (filtered.length > 0) {
+        setAllSongs(prev => {
+          const existingIds = new Set(prev.map(t => (t.id || t.title).toLowerCase()));
+          const uniqueNew = filtered.filter(t => !existingIds.has((t.id || t.title).toLowerCase()));
+          return [...prev, ...uniqueNew];
+        });
+        setCurrentPage(nextPage);
+      }
+      setDisplayLimit(prev => prev + 30);
+    } catch (e) {
+      console.error("Failed to load more songs for artist:", e);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const bannerArt = (!imgError && artistPhoto) || allSongs[0]?.artwork_url || '';
+  const avatarArt = (!imgError && artistPhoto) || allSongs[0]?.artwork_url || '';
+
+  return (
+    <motion.div initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-8 pb-32">
+      {/* Back Button & Breadcrumb */}
+      <div className="flex items-center gap-3">
+        <button
+          onClick={onBack}
+          className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white transition-all hover:scale-105 active:scale-95 flex items-center gap-2 text-xs font-extrabold shadow-md cursor-pointer"
+        >
+          <ArrowLeft size={16} /> Back
+        </button>
+        <span className="text-xs font-bold text-neutral-400">Artist / <span className="text-white font-black">{artistName}</span></span>
+      </div>
+
+      {/* Hero Banner Header */}
+      <div className="relative rounded-[2.5rem] overflow-hidden p-8 md:p-12 border border-white/15 shadow-2xl bg-zinc-950 flex flex-col md:flex-row items-center gap-8">
+        {bannerArt && (
+          <div
+            className="absolute inset-0 z-0 opacity-40 blur-3xl scale-125 pointer-events-none"
+            style={{
+              backgroundImage: `url('${bannerArt}')`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center'
+            }}
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/70 to-black/90 z-0" />
+
+        {/* Artist Avatar Circle */}
+        <div className="relative z-10 w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden shrink-0 shadow-2xl border-4 border-white/20 bg-zinc-900 group flex items-center justify-center">
+          {avatarArt && !imgError ? (
+            <img
+              src={avatarArt}
+              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              alt={artistName}
+              onError={() => {
+                setImgError(true);
+                invoke<string>('fetch_spotify_artist_image', { artistName })
+                  .then(spPhoto => {
+                    if (spPhoto) {
+                      setArtistPhoto(spPhoto);
+                      setImgError(false);
+                    }
+                  })
+                  .catch(() => {});
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center font-black text-5xl text-white bg-gradient-to-br from-violet-600 via-purple-700 to-cyan-600 shadow-inner select-none">
+              {artistName.charAt(0).toUpperCase()}
+            </div>
+          )}
+        </div>
+
+        {/* Artist Details */}
+        <div className="relative z-10 flex-1 text-center md:text-left space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 border border-blue-400/30 text-blue-300 text-[11px] font-black uppercase tracking-widest shadow-md">
+            <CheckCircle2 size={13} className="text-blue-400" /> Verified Artist
+          </div>
+          <h1 className="text-4xl md:text-6xl font-black text-white tracking-tight drop-shadow-md">
+            {artistName}
+          </h1>
+          <p className="text-xs md:text-sm text-neutral-300 font-medium">
+            {loading ? "Loading discography..." : `${allSongs.length} Songs Total`}
+          </p>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap items-center justify-center md:justify-start gap-4 pt-2">
+            <button
+              onClick={() => allSongs.length > 0 && onPlayPlaylist(allSongs, `${artistName} Discography`)}
+              disabled={allSongs.length === 0}
+              className="px-7 py-3.5 rounded-full bg-white hover:bg-neutral-200 text-black font-extrabold text-sm transition-all shadow-[0_0_25px_rgba(255,255,255,0.3)] hover:scale-105 active:scale-95 flex items-center gap-2.5 disabled:opacity-50 cursor-pointer"
+            >
+              <Play size={18} fill="currentColor" className="ml-0.5" /> Play All Songs
+            </button>
+            <button
+              onClick={() => {
+                if (allSongs.length > 0) {
+                  const shuffled = [...allSongs].sort(() => Math.random() - 0.5);
+                  onPlayPlaylist(shuffled, `${artistName} Radio`);
+                }
+              }}
+              disabled={allSongs.length === 0}
+              className="px-6 py-3.5 rounded-full bg-white/10 hover:bg-white/20 text-white font-bold text-sm transition-all hover:scale-105 active:scale-95 flex items-center gap-2 border border-white/15 disabled:opacity-50 cursor-pointer"
+            >
+              <Shuffle size={16} /> Shuffle Radio
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* UNIFIED ALL SONGS SECTION */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ListMusic size={20} className="text-white" />
+            <h2 className="text-2xl font-black text-white tracking-tight">All Songs ({allSongs.length})</h2>
+          </div>
+          <span className="text-xs font-bold text-neutral-400">
+            Showing {Math.min(displayLimit, allSongs.length)} of {allSongs.length} songs
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="space-y-2">
+            {[1, 2, 3, 4, 5, 6].map(i => <SkeletonTrack key={i} />)}
+          </div>
+        ) : allSongs.length === 0 ? (
+          <div className="p-8 text-center text-neutral-400 bg-white/5 rounded-3xl border border-white/10 text-xs">
+            No tracks found for this artist.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="bg-zinc-950/60 rounded-3xl border border-white/10 p-4 space-y-1">
+              {allSongs.slice(0, displayLimit).map((track, idx) => {
+                const isCurrent = currentTrackId === track.id;
+                return (
+                  <div
+                    key={track.id + '-all-' + idx}
+                    onClick={() => onPlayPlaylist(allSongs.slice(idx), `${artistName} Discography`)}
+                    onContextMenu={(e) => openContextMenu(e, track)}
+                    className={`group flex items-center gap-4 p-3 rounded-2xl hover:bg-white/10 transition-all cursor-pointer border ${isCurrent ? 'border-white/40 bg-white/10' : 'border-transparent'}`}
+                  >
+                    <span className={`w-8 text-center text-xs font-bold ${isCurrent ? 'text-white' : 'text-neutral-500'}`}>
+                      {idx + 1}
+                    </span>
+                    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-zinc-800">
+                      <img src={track.artwork_url} className="w-full h-full object-cover" alt="" />
+                    </div>
+                    <div className="flex-1 truncate min-w-0">
+                      <p className={`font-black text-xs md:text-sm truncate ${isCurrent ? 'text-white' : 'text-white'}`}>{stripExtension(track.title)}</p>
+                      <ArtistLinks artist={track.artist} onSelectArtist={onSelectArtist} className="text-[11px] text-neutral-400 truncate mt-0.5 block" />
+                    </div>
+                    <div className="flex items-center gap-4">
+                      <button
+                        onClick={(e) => { e.stopPropagation(); toggleLike(track); }}
+                        className="p-1.5 text-neutral-400 hover:text-white transition-colors"
+                      >
+                        <Heart size={16} fill={likedTracks.some(t => t.id === track.id) ? '#ef4444' : 'none'} className={likedTracks.some(t => t.id === track.id) ? 'text-red-500 fill-red-500' : ''} />
+                      </button>
+                      <span className="text-xs font-bold text-neutral-500 min-w-[40px] text-right">
+                        {formatTime(track.duration_ms || 0)}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Load More Songs Action Button */}
+            <div className="pt-2 flex justify-center">
+              <button
+                onClick={handleLoadMore}
+                disabled={loadingMore}
+                className="px-8 py-3.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-white font-extrabold text-xs transition-all border border-white/15 hover:border-white/30 shadow-lg flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                {loadingMore ? (
+                  <>Loading more songs...</>
+                ) : (
+                  <>
+                    <Plus size={16} /> Load More Songs
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </motion.div>
   );
 }
 
@@ -5749,7 +7573,7 @@ function PlaylistCard({
               e.stopPropagation();
               onPlayPlaylist();
             }}
-            className="w-12 h-12 bg-[#ccff00] shadow-[0_0_20px_rgba(204,255,0,0.5)] rounded-full flex items-center justify-center border border-white/20 hover:scale-105 active:scale-95 transition-all"
+            className="w-12 h-12 bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] rounded-full flex items-center justify-center border border-white/20 hover:scale-105 active:scale-95 transition-all"
           >
             {isPlayingPlaylist ? (
               <div className="flex gap-0.5 items-center justify-center h-4">
@@ -5776,25 +7600,131 @@ function PlaylistCard({
       </div>
 
       <div className="px-0.5 min-w-0">
-        <h3 className="font-extrabold text-sm text-white truncate group-hover:text-[#ccff00] transition-colors">{playlist.name}</h3>
+        <h3 className="font-extrabold text-sm text-white truncate group-hover:text-white transition-colors">{playlist.name}</h3>
         <p className="text-xs text-neutral-400 mt-0.5 truncate font-semibold">Playlist • {username}</p>
       </div>
     </motion.div>
   );
 }
 
-function AlbumCard({ index, title, artist, onClick, isPlaying, artworkUrl, source, onContextMenu }: { index: number; title: string; artist: string; onClick: () => void; isPlaying: boolean; artworkUrl?: string; source?: string; onContextMenu?: (e: React.MouseEvent) => void }) {
-  const [imgUrl, setImgUrl] = useState<string | null>(artworkUrl || null);
+function ArtistCard({
+  name,
+  index,
+  fallbackArtwork,
+  onClick
+}: {
+  name: string;
+  index: number;
+  fallbackArtwork?: string;
+  onClick: () => void;
+}) {
+  const [imgUrl, setImgUrl] = useState<string | null>(fallbackArtwork || null);
 
   useEffect(() => {
-    if (artworkUrl) {
-      setImgUrl(artworkUrl);
+    let active = true;
+    if (fallbackArtwork) {
+      setImgUrl(fallbackArtwork);
+    }
+    invoke<string>('fetch_spotify_artist_image', { artistName: name })
+      .then((url) => {
+        if (active && url) setImgUrl(url);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [name, fallbackArtwork]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ delay: Math.min(index * 0.03, 0.4), type: "spring", stiffness: 300, damping: 25 }}
+      whileHover={{ y: -6, scale: 1.03 }}
+      onClick={onClick}
+      className="group cursor-pointer flex flex-col items-center text-center p-4 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-white/10 hover:border-white/40 transition-all duration-300 shadow-[0_10px_30px_rgba(0,0,0,0.5)] hover:shadow-[0_15px_40px_rgba(255,255,255,0.15)]"
+    >
+      <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-zinc-900 overflow-hidden relative border-2 border-white/10 group-hover:border-white shadow-xl mb-3 transition-colors duration-300">
+        {imgUrl ? (
+          <img src={imgUrl} alt={name} className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out" onError={() => setImgUrl(null)} />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-950 text-neutral-400 group-hover:text-white">
+            <User size={36} />
+          </div>
+        )}
+        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center backdrop-blur-[1px]">
+          <div className="w-10 h-10 bg-white text-black rounded-full flex items-center justify-center shadow-lg transform translate-y-2 group-hover:translate-y-0 transition-transform">
+            <Mic size={18} className="text-black" />
+          </div>
+        </div>
+      </div>
+      <h3 className="font-display font-black tracking-tight truncate w-full text-sm md:text-base text-white group-hover:text-white transition-colors">{name}</h3>
+      <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider mt-1 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10">Artist</span>
+    </motion.div>
+  );
+}
+
+function NotFoundView({ onGoHome }: { onGoHome: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, scale: 0.95 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.95 }}
+      className="min-h-[70vh] flex flex-col items-center justify-center text-center p-6"
+    >
+      <div className="relative mb-6">
+        <div className="w-28 h-28 rounded-full bg-gradient-to-tr from-rose-500/20 via-purple-500/20 to-indigo-500/20 border border-white/10 flex items-center justify-center shadow-[0_0_50px_rgba(244,63,94,0.25)] backdrop-blur-xl">
+          <span className="text-5xl font-black text-rose-500 tracking-tighter">404</span>
+        </div>
+        <div className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-rose-500 flex items-center justify-center text-black font-black text-xs shadow-lg">
+          !
+        </div>
+      </div>
+      <h2 className="text-3xl md:text-4xl font-black text-white tracking-tight mb-3">
+        Page Not Found
+      </h2>
+      <p className="text-slate-400 max-w-md text-sm leading-relaxed mb-8">
+        The requested view, page, or connection could not be reached. Local host connection was refused or the path does not exist.
+      </p>
+      <div className="flex items-center gap-3">
+        <button
+          onClick={onGoHome}
+          className="px-6 py-3 rounded-full bg-white text-black font-extrabold text-sm hover:scale-105 transition-all shadow-[0_0_25px_rgba(255,255,255,0.3)] flex items-center gap-2"
+        >
+          <Home size={16} /> Return to Home
+        </button>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-6 py-3 rounded-full bg-zinc-900 text-white font-extrabold text-sm border border-white/10 hover:bg-zinc-800 transition-all flex items-center gap-2"
+        >
+          <RotateCcw size={16} /> Refresh Page
+        </button>
+      </div>
+    </motion.div>
+  );
+}
+
+function AlbumCard({ index, title, artist, onClick, isPlaying, artworkUrl, source, onContextMenu }: { index: number; title: string; artist: string; onClick: () => void; isPlaying: boolean; artworkUrl?: string; source?: string; onContextMenu?: (e: React.MouseEvent) => void }) {
+  const highResArtwork = useMemo(() => {
+    if (!artworkUrl) return null;
+    return artworkUrl
+      .replace('50x50', '500x500')
+      .replace('150x150', '500x500')
+      .replace('large.jpg', 't500x500.jpg')
+      .replace('100x100bb', '600x600bb');
+  }, [artworkUrl]);
+
+  const [imgUrl, setImgUrl] = useState<string | null>(highResArtwork);
+
+  useEffect(() => {
+    if (highResArtwork) {
+      setImgUrl(highResArtwork);
       return;
     }
     fetchAlbumArt(title, artist).then((url) => {
       if (url) setImgUrl(url);
     });
-  }, [title, artist, artworkUrl]);
+  }, [title, artist, highResArtwork]);
 
   return (
     <motion.div
@@ -5829,7 +7759,7 @@ function AlbumCard({ index, title, artist, onClick, isPlaying, artworkUrl, sourc
         </div>
       </div>
       <div className="px-1">
-        <h3 className={`font-display font-black tracking-tight truncate text-base text-white ${isPlaying ? 'text-[#ccff00] drop-shadow-[0_0_10px_rgba(204,255,0,0.4)]' : 'group-hover:text-[#ccff00] transition-colors'}`}>{stripExtension(title)}</h3>
+        <h3 className={`font-display font-black tracking-tight truncate text-base text-white ${isPlaying ? 'text-white drop-shadow-[0_0_10px_rgba(255,255,255,0.4)]' : 'group-hover:text-white transition-colors'}`}>{stripExtension(title)}</h3>
         <p className="text-xs text-slate-400 truncate font-semibold mt-0.5">{artist}</p>
       </div>
     </motion.div>
@@ -5837,16 +7767,7 @@ function AlbumCard({ index, title, artist, onClick, isPlaying, artworkUrl, sourc
 }
 
 
-function MusicNews({ onSelect, onStreamTrack, viewMode, setViewMode, likedTracks, userProfile, news, playlists, loading, onPlayPlaylist }: { onSelect: (track: NewsTrack) => void, onStreamTrack?: (track: any) => void, viewMode: 'grid' | 'list', setViewMode: (mode: 'grid' | 'list') => void, likedTracks?: any[], userProfile?: UserProfile, news: NewsTrack[], playlists?: NewsPlaylist[], loading: boolean, onPlayPlaylist?: (playlist: NewsPlaylist) => void }) {
-  const [recentPlays, setRecentPlays] = useState<any[]>([]);
-  // Load recent plays from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('muziso_recent_plays');
-      if (saved) setRecentPlays(JSON.parse(saved));
-    } catch (e) { }
-  }, []);
-
+function MusicNews({ onSelect, onStreamTrack, viewMode, setViewMode, likedTracks, userProfile, news, playlists, loading, onPlayPlaylist, recentlyPlayed, onClearRecents }: { onSelect: (track: NewsTrack) => void, onStreamTrack?: (track: any) => void, viewMode: 'grid' | 'list', setViewMode: (mode: 'grid' | 'list') => void, likedTracks?: any[], userProfile?: UserProfile, news: NewsTrack[], playlists?: NewsPlaylist[], loading: boolean, onPlayPlaylist?: (playlist: NewsPlaylist) => void, recentlyPlayed?: any[], onClearRecents?: () => void }) {
   // Greeting time of day & circadian mix
   const { greeting } = useMemo(() => {
     const hour = new Date().getHours();
@@ -5885,42 +7806,6 @@ function MusicNews({ onSelect, onStreamTrack, viewMode, setViewMode, likedTracks
         <ViewToggle viewMode={viewMode} onChange={setViewMode} />
       </div>
 
-      {/* Section 1: "Jump Back In" (Recently Played) */}
-      {recentPlays.length > 0 && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl md:text-2xl font-black text-white tracking-tight flex items-center gap-2">
-              <History size={20} className="text-[var(--color-neon-yellow)]" /> Jump Back In
-            </h2>
-            <span className="text-xs text-slate-400 font-semibold">{recentPlays.length} Recent Tracks</span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-            {recentPlays.slice(0, 5).map((track, i) => (
-              <motion.div
-                key={track.id + i}
-                whileHover={{ y: -4 }}
-                onClick={() => onStreamTrack && onStreamTrack(track)}
-                className="group cursor-pointer glass-panel p-3 rounded-2xl border border-white/10 hover:border-white/20 transition-all flex flex-col gap-2.5 relative"
-              >
-                <div className="aspect-square rounded-xl overflow-hidden relative bg-zinc-800 shadow-md">
-                  <img src={track.artwork_url} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" alt={track.title} />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <div className="w-10 h-10 rounded-full bg-[var(--color-neon-yellow)] text-black flex items-center justify-center shadow-lg">
-                      <Play size={18} fill="currentColor" className="ml-0.5" />
-                    </div>
-                  </div>
-                </div>
-                <div className="px-0.5">
-                  <h4 className="font-bold text-sm text-white truncate group-hover:text-[var(--color-neon-yellow)] transition-colors">{track.title}</h4>
-                  <p className="text-xs text-slate-400 truncate">{track.artist}</p>
-                </div>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* Section 3: "Global New Releases & Trending" */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
@@ -5944,16 +7829,16 @@ function MusicNews({ onSelect, onStreamTrack, viewMode, setViewMode, likedTracks
                 <div className="aspect-square rounded-2xl md:rounded-[2rem] bg-zinc-800/30 overflow-hidden relative border border-white/10 transition-all duration-300 shadow-xl group-hover:shadow-2xl group-hover:border-white/20 group-hover:scale-105">
                   <img src={track.artwork_url} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110" alt={track.title} />
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[2px]">
-                    <div className="bg-[var(--color-neon-yellow)] text-black font-black px-6 py-2.5 rounded-2xl text-xs uppercase tracking-widest shadow-2xl scale-90 group-hover:scale-100 transition-transform">
+                    <div className="bg-white text-black font-black px-6 py-2.5 rounded-2xl text-xs uppercase tracking-widest shadow-2xl scale-90 group-hover:scale-100 transition-transform">
                       Play Mix
                     </div>
                   </div>
                 </div>
                 <div className="px-1">
-                  <h3 className="font-display font-bold tracking-tight truncate text-base md:text-lg text-white group-hover:text-[var(--color-neon-yellow)] transition-colors">{track.title}</h3>
+                  <h3 className="font-display font-bold tracking-tight truncate text-base md:text-lg text-white group-hover:text-white transition-colors">{track.title}</h3>
                   <div className="flex flex-col gap-0.5">
                     <p className="text-xs md:text-sm text-neutral-400 truncate font-sans font-medium">{track.artist}</p>
-                    <p className="text-[11px] text-[var(--color-neon-yellow)] font-black uppercase tracking-widest opacity-90 drop-shadow-[0_0_8px_rgba(255,255,255,0.4)]">{track.release_date}</p>
+                    <p className="text-[11px] text-zinc-400 font-black uppercase tracking-widest opacity-90 drop-shadow-[0_0_8px_rgba(255,255,255,0.4)]">{track.release_date}</p>
                   </div>
                 </div>
               </motion.div>
@@ -5974,14 +7859,14 @@ function MusicNews({ onSelect, onStreamTrack, viewMode, setViewMode, likedTracks
                   <img src={track.artwork_url} className="w-full h-full object-cover" alt={track.title} />
                 </div>
                 <div className="flex-1 truncate">
-                  <h4 className="font-black text-white truncate group-hover:text-[var(--color-neon-yellow)] transition-colors">{track.title}</h4>
+                  <h4 className="font-black text-white truncate group-hover:text-white transition-colors">{track.title}</h4>
                   <div className="flex items-center gap-3">
                     <p className="text-xs text-white/50 tracking-wide font-medium">{track.artist}</p>
                     <span className="w-1 h-1 rounded-full bg-white/20" />
-                    <p className="text-[10px] text-[var(--color-neon-yellow)] font-bold uppercase tracking-widest">{track.release_date}</p>
+                    <p className="text-[10px] text-zinc-400 font-bold uppercase tracking-widest">{track.release_date}</p>
                   </div>
                 </div>
-                <div className="bg-[var(--color-neon-yellow)] text-black font-black px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="bg-white text-black font-black px-4 py-2 rounded-xl text-[10px] uppercase tracking-widest opacity-0 group-hover:opacity-100 transition-opacity">
                   Play
                 </div>
               </motion.div>

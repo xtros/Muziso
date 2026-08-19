@@ -12,6 +12,7 @@ pub enum AudioCommand {
     SetEqBand(u32, f64),
     GetPosition(Sender<std::time::Duration>),
     GetDuration(Sender<std::time::Duration>),
+    ResetPosition,
 }
 
 pub struct AudioState {
@@ -43,8 +44,14 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
             playbin.set_property("video-sink", sink);
         }
 
-        // Increase connection speed hint for better format selection
-        playbin.set_property("connection-speed", &(10000u64));
+        // Tune connection speed and buffer properties for fast low-latency playback start and smooth streaming
+        playbin.set_property("connection-speed", &(10000000u64));
+        if playbin.has_property("buffer-duration", None) {
+            playbin.set_property("buffer-duration", &(3000000000i64)); // 3 seconds buffer duration for smooth playback
+        }
+        if playbin.has_property("buffer-size", None) {
+            playbin.set_property("buffer-size", &(2097152i32)); // 2MB buffer size
+        }
 
         // Set User-Agent and correct Referer/Origin for all network requests
         playbin.connect("source-setup", false, move |args| {
@@ -56,6 +63,14 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                 String::new()
             };
 
+            if source.has_property("blocksize", None) {
+                source.set_property("blocksize", &(65536u32));
+            }
+            if source.has_property("timeout", None) {
+                source.set_property("timeout", &(15u32));
+            }
+
+            let is_mobile_client = uri.contains("c=ANDROID") || uri.contains("c=ANDROID_VR") || uri.contains("c=IOS");
             let ua = if uri.contains("c=ANDROID_VR") || uri.contains("c=ANDROID") {
                 "com.google.android.youtube/19.09.37 (Linux; U; Android 13; GB) gzip"
             } else if uri.contains("c=IOS") {
@@ -71,16 +86,13 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
             if source.has_property("extra-headers", None) {
                 let mut structure = gstreamer::Structure::new_empty("headers");
 
-                if uri.contains("googlevideo.com") || uri.contains("youtube.com") {
-                    structure.set("Referer", &"https://www.youtube.com/");
-                    structure.set("Origin", &"https://www.youtube.com");
-                } else if uri.contains("soundcloud") || uri.contains("sndcdn.com") {
+                if uri.contains("soundcloud") || uri.contains("sndcdn.com") {
                     structure.set("Referer", &"https://soundcloud.com/");
                     structure.set("Origin", &"https://soundcloud.com");
                 }
 
                 source.set_property("extra-headers", &structure);
-                println!("GStreamer: Headers configured for source (ua: {}, uri: {}...)", ua, &uri[..std::cmp::min(uri.len(), 60)]);
+                println!("GStreamer: Headers configured for source (ua: {}, is_mobile: {}, uri: {}...)", ua, is_mobile_client, &uri[..std::cmp::min(uri.len(), 60)]);
             }
             None
         });
@@ -235,18 +247,22 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                     }
                     AudioCommand::GetPosition(reply_tx) => {
                         let mut pos_out = clock_base_position;
-                        if let Some(pos) = playbin.query_position::<gstreamer::ClockTime>() {
-                            let gst_ms = pos.mseconds();
-                            if gst_ms > 0 {
-                                pos_out = std::time::Duration::from_millis(gst_ms);
-                            } else if clock_is_playing {
-                                if let Some(start) = clock_start_instant {
-                                    pos_out += start.elapsed();
-                                }
-                            }
-                        } else if clock_is_playing {
+                        if clock_is_playing {
                             if let Some(start) = clock_start_instant {
-                                pos_out += start.elapsed();
+                                let elapsed = start.elapsed();
+                                pos_out = clock_base_position + elapsed;
+
+                                let current_state = playbin.current_state();
+                                if current_state == gstreamer::State::Playing {
+                                    if let Some(pos) = playbin.query_position::<gstreamer::ClockTime>() {
+                                        let pos_ns = pos.nseconds();
+                                        let dur_ns = playbin.query_duration::<gstreamer::ClockTime>().map(|d| d.nseconds()).unwrap_or(0);
+                                        // Only trust GStreamer position if > 0 and strictly less than total duration (not at EOS)
+                                        if pos_ns > 0 && (dur_ns == 0 || pos_ns < dur_ns.saturating_sub(1_000_000_000)) {
+                                            pos_out = std::time::Duration::from_nanos(pos_ns);
+                                        }
+                                    }
+                                }
                             }
                         }
                         let _ = reply_tx.send(pos_out);
@@ -258,6 +274,13 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                         }
                         let _ = reply_tx.send(dur_out);
                     }
+                    AudioCommand::ResetPosition => {
+                        println!("GStreamer: Resetting position and pipeline state for new track");
+                        clock_base_position = std::time::Duration::from_secs(0);
+                        clock_start_instant = None;
+                        clock_is_playing = false;
+                        set_state_safe(&playbin, gstreamer::State::Null, &app_handle);
+                    }
                 }
             }
 
@@ -266,8 +289,24 @@ pub fn init_audio_thread(app_handle: AppHandle) -> AudioState {
                 use gstreamer::MessageView;
                 match msg.view() {
                     MessageView::Eos(..) => {
-                        println!("GStreamer: End of stream");
-                        let _ = app_handle_for_bus.emit("audio-ended", true);
+                        println!("GStreamer: End of stream event received");
+                        let mut is_genuine_eos = true;
+                        if let (Some(pos), Some(dur)) = (playbin.query_position::<gstreamer::ClockTime>(), playbin.query_duration::<gstreamer::ClockTime>()) {
+                            let pos_ms = pos.mseconds();
+                            let dur_ms = dur.mseconds();
+                            if dur_ms > 5000 && pos_ms + 5000 < dur_ms {
+                                println!("GStreamer: Premature EOS ignored (pos: {}ms, dur: {}ms)", pos_ms, dur_ms);
+                                is_genuine_eos = false;
+                            }
+                        }
+
+                        if is_genuine_eos {
+                            clock_is_playing = false;
+                            let _ = app_handle_for_bus.emit("audio-ended", true);
+                        } else {
+                            // Premature EOS due to CDN socket closure — trigger silent re-resolution
+                            let _ = app_handle_for_bus.emit("audio-error", "GStreamer error: Premature stream closure by CDN".to_string());
+                        }
                     }
                     MessageView::Error(err) => {
                         let err_msg = format!("GStreamer error: {}", err.error());
@@ -316,6 +355,7 @@ pub async fn stream_external_audio(
     artist: Option<String>
 ) -> Result<String, String> {
     println!("Streaming external audio from {}: {} (title: {:?}, artist: {:?})", source, url, title, artist);
+    let _ = state.tx.send(AudioCommand::ResetPosition);
     let _ = app.emit("audio-buffering", true);
     match crate::aggregator::resolver::resolve_url(&app, &url, title.as_deref(), artist.as_deref()).await {
         Ok(resolved_url) => {
@@ -408,4 +448,47 @@ pub fn set_eq_band(state: State<'_, AudioState>, band: u32, gain: f64) -> Result
 #[tauri::command]
 pub fn clear_stream_cache() {
     crate::aggregator::resolver::clear_cache();
+    let temp_dir = std::env::temp_dir().join("muziso_spotify");
+    if temp_dir.exists() {
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        let _ = std::fs::create_dir_all(&temp_dir);
+    }
+    println!("Cache: All stream URL memory caches and temporary audio files cleared!");
 }
+
+#[derive(serde::Deserialize)]
+pub struct TrackPreResolveInput {
+    pub url: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+}
+
+#[tauri::command]
+pub async fn pre_resolve_track(
+    app: tauri::AppHandle,
+    url: String,
+    title: Option<String>,
+    artist: Option<String>,
+) -> Result<(), String> {
+    tokio::spawn(async move {
+        println!("Pre-resolver: Pre-resolving track in background: {} ({:?}, {:?})", url, title, artist);
+        let _ = crate::aggregator::resolver::resolve_url(&app, &url, title.as_deref(), artist.as_deref()).await;
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pre_resolve_tracks(
+    app: tauri::AppHandle,
+    tracks: Vec<TrackPreResolveInput>,
+) -> Result<(), String> {
+    for track in tracks {
+        let app_handle = app.clone();
+        tokio::spawn(async move {
+            println!("Pre-resolver: Pre-resolving batch track: {} ({:?}, {:?})", track.url, track.title, track.artist);
+            let _ = crate::aggregator::resolver::resolve_url(&app_handle, &track.url, track.title.as_deref(), track.artist.as_deref()).await;
+        });
+    }
+    Ok(())
+}
+

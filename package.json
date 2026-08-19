@@ -1,8 +1,8 @@
 {
   "name": "muziso",
   "private": true,
-  "version": "0.1.5",
-  "author": "JTS",
+  "version": "0.1.8",
+  "author": "Webs By JTS",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -139,6 +139,9 @@ pub fn run() {
 
             Ok(())
         })
+        .on_page_load(|_webview, payload| {
+            println!("Page loaded: {}", payload.url());
+        })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 // Prevent actual closing, just hide window
@@ -173,11 +176,18 @@ pub fn run() {
             update_taskbar_playback_state,
             news::get_music_news,
             news::fetch_jiosaavn_playlist,
+            news::search_external_playlists,
+            news::fetch_jiosaavn_artist_discography,
+            news::fetch_artist_top_hits,
             offline::update_track_lyrics,
             offline::read_text_file,
             offline::convert_srt_vtt_to_lrc,
             offline::check_liked_cache,
-            aggregator::spotify::fetch_spotify_cover
+            aggregator::spotify::fetch_spotify_cover,
+            aggregator::spotify::fetch_spotify_artist_image,
+            aggregator::spotify::fetch_spotify_artist_discography,
+            audio::pre_resolve_track,
+            audio::pre_resolve_tracks
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

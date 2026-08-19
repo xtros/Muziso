@@ -6,10 +6,12 @@ use tauri::AppHandle;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct NewsTrack {
+    pub id: String,
     pub title: String,
     pub artist: String,
     pub artwork_url: String,
     pub url: String,
+    pub source: String,
     pub release_date: String,
 }
 
@@ -129,8 +131,8 @@ pub async fn get_music_news(app: AppHandle, recent_plays: Option<Vec<String>>) -
     // 1. Analyze listener's multi-factor taste profile (artists, language interests, genres, styles)
     let taste = analyze_listener_taste(&app, &recent_plays);
 
-    // Try to fetch trending & new releases from JioSaavn first, personalized to their taste languages
-    if let Ok(saavn_data) = fetch_jiosaavn_news(&taste.languages).await {
+    // Try to fetch trending & new releases directly from JioSaavn, personalized to their taste languages and favorite artists
+    if let Ok(saavn_data) = fetch_jiosaavn_news(&taste.languages, &taste.favorite_artists).await {
         if !saavn_data.songs.is_empty() || !saavn_data.playlists.is_empty() {
             return Ok(saavn_data);
         }
@@ -176,10 +178,12 @@ pub async fn get_music_news(app: AppHandle, recent_plays: Option<Vec<String>>) -
 
                                 if !title.is_empty() && !artwork.is_empty() {
                                     res.push(NewsTrack {
+                                        id: spotify_url.clone(),
                                         title,
                                         artist: artist_name,
                                         artwork_url: artwork,
                                         url: spotify_url,
+                                        source: "jiosaavn".to_string(),
                                         release_date: format!("For You • {}", release_date),
                                     });
                                 }
@@ -215,10 +219,12 @@ pub async fn get_music_news(app: AppHandle, recent_plays: Option<Vec<String>>) -
 
                                 if !title.is_empty() && !artwork.is_empty() {
                                     res.push(NewsTrack {
+                                        id: spotify_url.clone(),
                                         title,
                                         artist: artist_name,
                                         artwork_url: artwork,
                                         url: spotify_url,
+                                        source: "jiosaavn".to_string(),
                                         release_date: format!("{} Hit • {}", lang_label, release_date),
                                     });
                                 }
@@ -253,10 +259,12 @@ pub async fn get_music_news(app: AppHandle, recent_plays: Option<Vec<String>>) -
 
                                 if !title.is_empty() && !artwork.is_empty() {
                                     res.push(NewsTrack {
+                                        id: spotify_url.clone(),
                                         title,
                                         artist: artist_name,
                                         artwork_url: artwork,
                                         url: spotify_url,
+                                        source: "jiosaavn".to_string(),
                                         release_date: format!("{} • {}", genre_label, release_date),
                                     });
                                 }
@@ -286,10 +294,12 @@ pub async fn get_music_news(app: AppHandle, recent_plays: Option<Vec<String>>) -
 
                             if !title.is_empty() && !artwork.is_empty() {
                                 res.push(NewsTrack {
+                                    id: spotify_url.clone(),
                                     title,
                                     artist: artist_name,
                                     artwork_url: artwork,
                                     url: spotify_url,
+                                    source: "jiosaavn".to_string(),
                                     release_date: format!("New Release • {}", release_date),
                                 });
                             }
@@ -407,10 +417,12 @@ async fn fetch_fallback_news() -> Vec<NewsTrack> {
                     
                     if !title.is_empty() && !artist.is_empty() {
                         tracks.push(NewsTrack {
+                            id: format!("saavn-{} {}", title, artist),
                             title,
                             artist,
                             artwork_url: artwork,
                             url: String::new(),
+                            source: "jiosaavn".to_string(),
                             release_date: "Trending".to_string(),
                         });
                     }
@@ -427,51 +439,120 @@ async fn fetch_fallback_news() -> Vec<NewsTrack> {
 fn get_hardcoded_news() -> Vec<NewsTrack> {
     vec![
         NewsTrack {
+            id: "saavn-Badass Anirudh Ravichander".to_string(),
             title: "Badass (From 'Leo')".to_string(),
             artist: "Anirudh Ravichander".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Badass Anirudh Ravichander".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
         NewsTrack {
+            id: "saavn-Kaavaalaa Anirudh Ravichander".to_string(),
             title: "Kaavaalaa (From 'Jailer')".to_string(),
             artist: "Anirudh Ravichander, Shilpa Rao".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Kaavaalaa Anirudh Ravichander".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
         NewsTrack {
+            id: "saavn-Blinding Lights The Weeknd".to_string(),
             title: "Blinding Lights".to_string(),
             artist: "The Weeknd".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Blinding Lights The Weeknd".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
         NewsTrack {
+            id: "saavn-Shape of You Ed Sheeran".to_string(),
             title: "Shape of You".to_string(),
             artist: "Ed Sheeran".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1501386761578-eac5c94b800a?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Shape of You Ed Sheeran".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
         NewsTrack {
+            id: "saavn-Flowers Miley Cyrus".to_string(),
             title: "Flowers".to_string(),
             artist: "Miley Cyrus".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1511379938547-c1f69419868d?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Flowers Miley Cyrus".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
         NewsTrack {
+            id: "saavn-Stay The Kid LAROI".to_string(),
             title: "Stay".to_string(),
             artist: "The Kid LAROI, Justin Bieber".to_string(),
             artwork_url: "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?w=400".to_string(),
-            url: "".to_string(),
+            url: "saavn-Stay The Kid LAROI".to_string(),
+            source: "jiosaavn".to_string(),
             release_date: "Trending".to_string(),
         },
     ]
 }
 
-async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, String> {
+fn clean_dedup_key(title: &str, artist: &str) -> String {
+    let version_keywords = [
+        "remix", "reprise", "unplugged", "lofi", "lo-fi", "extended", "instrumental",
+        "karaoke", "acoustic", "cover", "live", "demo", "edit", "mix", "club",
+        "version", "dubbed", "slowed", "reverb", "speed",
+        "tamil", "telugu", "hindi", "malayalam", "kannada", "english", "japanese", "korean",
+        "ver 2", "v2", "part 2", "pt 2"
+    ];
+
+    let mut clean_title_parts = Vec::new();
+    let mut current_part = String::new();
+    let mut in_tag = false;
+    let mut tag_content = String::new();
+
+    for c in title.chars() {
+        match c {
+            '(' | '[' => {
+                if !current_part.trim().is_empty() {
+                    clean_title_parts.push(current_part.trim().to_string());
+                    current_part.clear();
+                }
+                in_tag = true;
+                tag_content.clear();
+            }
+            ')' | ']' => {
+                if in_tag {
+                    let tag_lower = tag_content.to_lowercase();
+                    let is_version = version_keywords.iter().any(|&kw| tag_lower.contains(kw));
+                    if is_version {
+                        clean_title_parts.push(tag_lower);
+                    }
+                    in_tag = false;
+                    tag_content.clear();
+                }
+            }
+            _ => {
+                if in_tag {
+                    tag_content.push(c);
+                } else {
+                    current_part.push(c);
+                }
+            }
+        }
+    }
+    if !current_part.trim().is_empty() {
+        clean_title_parts.push(current_part.trim().to_string());
+    }
+
+    let norm_title = clean_title_parts.join(" ")
+        .to_lowercase()
+        .replace("-", " ")
+        .replace("_", " ");
+    let title_words = norm_title.split_whitespace().collect::<Vec<&str>>().join(" ");
+    let primary_artist = artist.split(',').next().unwrap_or(artist).trim().to_lowercase();
+    format!("{} - {}", title_words, primary_artist)
+}
+
+async fn fetch_jiosaavn_news(languages: &[String], favorite_artists: &[String]) -> Result<NewsResponse, String> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(4))
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -496,6 +577,7 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
 
     let mut tracks = Vec::new();
     let mut playlists = Vec::new();
+    let mut seen_keys = HashSet::new();
 
     let decode = |s: &str| -> String {
         s.replace("&quot;", "\"")
@@ -511,7 +593,7 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
             let item_type = item["type"].as_str().unwrap_or("");
             let title = decode(item["title"].as_str().unwrap_or(""));
             let artwork_raw = item["image"].as_str().unwrap_or("").to_string();
-            let artwork = artwork_raw.replace("150x150", "500x500");
+            let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
 
             let mut artist_names = Vec::new();
             if let Some(artists) = item["more_info"]["artistMap"]["primary_artists"].as_array() {
@@ -539,13 +621,25 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
             }
 
             if item_type == "song" {
-                tracks.push(NewsTrack {
-                    title,
-                    artist: subtitle,
-                    artwork_url: artwork,
-                    url: String::new(),
-                    release_date: "Trending".to_string(),
-                });
+                let song_id = item["id"].as_str().unwrap_or("");
+                let track_url = if !song_id.is_empty() {
+                    format!("saavn-{}", song_id)
+                } else {
+                    format!("saavn-{} {}", title, subtitle)
+                };
+                let key = clean_dedup_key(&title, &subtitle);
+                if !seen_keys.contains(&key) {
+                    seen_keys.insert(key);
+                    tracks.push(NewsTrack {
+                        id: track_url.clone(),
+                        title,
+                        artist: subtitle,
+                        artwork_url: artwork,
+                        url: track_url,
+                        source: "jiosaavn".to_string(),
+                        release_date: "Trending".to_string(),
+                    });
+                }
             } else if item_type == "playlist" || item_type == "album" {
                 playlists.push(NewsPlaylist {
                     id: item["id"].as_str().unwrap_or("").to_string(),
@@ -562,7 +656,7 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
         for item in albums {
             let title = decode(item["title"].as_str().unwrap_or(""));
             let artwork_raw = item["image"].as_str().unwrap_or("").to_string();
-            let artwork = artwork_raw.replace("150x150", "500x500");
+            let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
 
             let mut artist_names = Vec::new();
             if let Some(artists) = item["more_info"]["artistMap"]["artists"].as_array() {
@@ -583,7 +677,6 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
                 continue;
             }
 
-            // Albums are essentially playlists here
             playlists.push(NewsPlaylist {
                 id: item["id"].as_str().unwrap_or("").to_string(),
                 title,
@@ -591,6 +684,27 @@ async fn fetch_jiosaavn_news(languages: &[String]) -> Result<NewsResponse, Strin
                 artwork_url: artwork,
                 r#type: "album".to_string(),
             });
+        }
+    }
+
+    // Supplement with JioSaavn artist track searches for rich personalized recommendations!
+    for artist in favorite_artists.iter().take(4) {
+        if let Ok(artist_results) = crate::aggregator::jiosaavn::search_jiosaavn_tracks(artist, 0).await {
+            for t in artist_results {
+                let key = clean_dedup_key(&t.title, &t.artist);
+                if !seen_keys.contains(&key) {
+                    seen_keys.insert(key);
+                    tracks.push(NewsTrack {
+                        id: format!("saavn-{}", t.id),
+                        title: t.title,
+                        artist: t.artist,
+                        artwork_url: t.artwork_url,
+                        url: format!("saavn-{}", t.id),
+                        source: "jiosaavn".to_string(),
+                        release_date: format!("For You • {}", artist),
+                    });
+                }
+            }
         }
     }
 
@@ -637,7 +751,7 @@ pub async fn fetch_jiosaavn_playlist(id: String, is_album: bool) -> Result<Vec<N
         for item in items {
             let title = decode(item["title"].as_str().unwrap_or(""));
             let artwork_raw = item["image"].as_str().unwrap_or("").to_string();
-            let artwork = artwork_raw.replace("150x150", "500x500");
+            let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
 
             let mut artist_names = Vec::new();
             if let Some(artists) = item["more_info"]["artistMap"]["primary_artists"].as_array() {
@@ -661,11 +775,19 @@ pub async fn fetch_jiosaavn_playlist(id: String, is_album: bool) -> Result<Vec<N
             };
 
             if !title.is_empty() && !artwork.is_empty() {
+                let song_id = item["id"].as_str().unwrap_or("");
+                let track_url = if !song_id.is_empty() {
+                    format!("saavn-{}", song_id)
+                } else {
+                    format!("saavn-{} {}", title, artist)
+                };
                 tracks.push(NewsTrack {
+                    id: track_url.clone(),
                     title,
                     artist,
                     artwork_url: artwork,
-                    url: String::new(),
+                    url: track_url,
+                    source: "jiosaavn".to_string(),
                     release_date: "Playlist Track".to_string(),
                 });
             }
@@ -673,4 +795,230 @@ pub async fn fetch_jiosaavn_playlist(id: String, is_album: bool) -> Result<Vec<N
     }
 
     Ok(tracks)
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct SaavnArtistDiscography {
+    pub artist_name: String,
+    pub avatar_url: Option<String>,
+    pub top_tracks: Vec<crate::aggregator::search::ExternalTrack>,
+    pub all_tracks: Vec<crate::aggregator::search::ExternalTrack>,
+}
+
+#[tauri::command]
+pub async fn search_external_playlists(query: String) -> Result<Vec<NewsPlaylist>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let url = format!(
+        "https://www.jiosaavn.com/api.php?__call=autocomplete.get&query={}&_format=json&_marker=0&ctx=web",
+        urlencoding::encode(&query)
+    );
+
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+
+    let decode = |s: &str| -> String {
+        s.replace("&quot;", "\"")
+         .replace("&amp;", "&")
+         .replace("&#039;", "'")
+         .replace("&apos;", "'")
+         .replace("&lt;", "<")
+         .replace("&gt;", ">")
+    };
+
+    let mut playlists = Vec::new();
+
+    if let Some(items) = json["playlists"]["data"].as_array() {
+        for item in items {
+            let title = decode(item["title"].as_str().unwrap_or(""));
+            let subtitle = decode(item["description"].as_str().unwrap_or(item["subtitle"].as_str().unwrap_or("")));
+            let artwork_raw = item["image"].as_str().unwrap_or("").to_string();
+            let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
+
+            if !title.is_empty() {
+                playlists.push(NewsPlaylist {
+                    id: item["id"].as_str().unwrap_or("").to_string(),
+                    title,
+                    subtitle,
+                    artwork_url: artwork,
+                    r#type: "playlist".to_string(),
+                });
+            }
+        }
+    }
+
+    if let Some(items) = json["albums"]["data"].as_array() {
+        for item in items {
+            let title = decode(item["title"].as_str().unwrap_or(""));
+            let subtitle = decode(item["music"].as_str().unwrap_or(item["subtitle"].as_str().unwrap_or("")));
+            let artwork_raw = item["image"].as_str().unwrap_or("").to_string();
+            let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
+
+            if !title.is_empty() {
+                playlists.push(NewsPlaylist {
+                    id: item["id"].as_str().unwrap_or("").to_string(),
+                    title,
+                    subtitle,
+                    artwork_url: artwork,
+                    r#type: "album".to_string(),
+                });
+            }
+        }
+    }
+
+    Ok(playlists)
+}
+
+#[tauri::command]
+pub async fn fetch_jiosaavn_artist_discography(artist_name: String) -> Result<SaavnArtistDiscography, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    let url = format!(
+        "https://www.jiosaavn.com/api.php?__call=autocomplete.get&query={}&_format=json&_marker=0&ctx=web",
+        urlencoding::encode(&artist_name)
+    );
+
+    let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+    let json: Value = resp.json().await.map_err(|e| e.to_string())?;
+
+    let decode = |s: &str| -> String {
+        s.replace("&quot;", "\"")
+         .replace("&amp;", "&")
+         .replace("&#039;", "'")
+         .replace("&apos;", "'")
+         .replace("&lt;", "<")
+         .replace("&gt;", ">")
+    };
+
+    let mut artist_id = String::new();
+    let mut avatar_url = None;
+
+    if let Some(artists) = json["artists"]["data"].as_array() {
+        if let Some(first) = artists.first() {
+            artist_id = first["id"].as_str().unwrap_or("").to_string();
+            let img = first["image"].as_str().unwrap_or("").to_string();
+            if !img.is_empty() {
+                avatar_url = Some(img.replace("50x50", "500x500").replace("150x150", "500x500"));
+            }
+        }
+    }
+
+    let mut top_tracks = Vec::new();
+    let mut all_tracks = Vec::new();
+    let mut seen_keys = HashSet::new();
+
+    if !artist_id.is_empty() {
+        let details_url = format!(
+            "https://www.jiosaavn.com/api.php?__call=artist.getArtistPageDetails&artistId={}&api_version=4&_format=json&_marker=0&ctx=web",
+            artist_id
+        );
+        if let Ok(resp) = client.get(&details_url).send().await {
+            if let Ok(details_json) = resp.json::<Value>().await {
+                if let Some(top_songs) = details_json["topSongs"].as_array() {
+                    for item in top_songs {
+                        let title = decode(item["title"].as_str().unwrap_or(""));
+                        let artist = decode(item["subtitle"].as_str().unwrap_or(artist_name.as_str()));
+                        let album = decode(item["more_info"]["album"].as_str().unwrap_or(""));
+                        let duration_ms = item["more_info"]["duration"].as_str().unwrap_or("0").parse::<u64>().unwrap_or(0) * 1000;
+                        let artwork_raw = item["image"].as_str()
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| item["more_info"]["image"].as_str().filter(|s| !s.is_empty()))
+                            .or_else(|| item["more_info"]["album_image"].as_str().filter(|s| !s.is_empty()))
+                            .or_else(|| item["album_image"].as_str().filter(|s| !s.is_empty()))
+                            .unwrap_or("")
+                            .to_string();
+                        let artwork = artwork_raw.replace("50x50", "500x500").replace("150x150", "500x500");
+
+                        if !title.is_empty() {
+                            let key = clean_dedup_key(&title, &artist_name);
+                            if seen_keys.insert(key) {
+                                let track = crate::aggregator::search::ExternalTrack {
+                                    id: item["id"].as_str().unwrap_or("").to_string(),
+                                    title,
+                                    artist,
+                                    album,
+                                    artwork_url: artwork,
+                                    duration_ms,
+                                    source: "saavn".to_string(),
+                                    stream_url: None,
+                                };
+                                top_tracks.push(track.clone());
+                                all_tracks.push(track);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(SaavnArtistDiscography {
+        artist_name,
+        avatar_url,
+        top_tracks,
+        all_tracks,
+    })
+}
+
+#[tauri::command]
+pub async fn fetch_artist_top_hits(
+    app: tauri::AppHandle,
+    artist_name: String,
+    _source: Option<String>,
+) -> Result<SaavnArtistDiscography, String> {
+    let clean_artist = artist_name.trim();
+    if clean_artist.is_empty() {
+        return Err("Empty artist name".to_string());
+    }
+
+    let mut avatar_url: Option<String> = None;
+    let mut top_tracks: Vec<crate::aggregator::search::ExternalTrack> = Vec::new();
+    let mut all_tracks: Vec<crate::aggregator::search::ExternalTrack> = Vec::new();
+
+    // Try official Spotify artist discography first for official 640x640 album artwork!
+    if let Ok(sp_discog) = crate::aggregator::spotify::fetch_spotify_artist_discography(clean_artist.to_string()).await {
+        if !sp_discog.discography.is_empty() {
+            avatar_url = sp_discog.avatar_url;
+            top_tracks = sp_discog.top_tracks;
+            all_tracks = sp_discog.discography;
+        }
+    }
+
+    // Fallback to JioSaavn artist discography if Spotify returns empty
+    if all_tracks.is_empty() {
+        if let Ok(saavn_res) = fetch_jiosaavn_artist_discography(clean_artist.to_string()).await {
+            avatar_url = saavn_res.avatar_url;
+            top_tracks = saavn_res.top_tracks;
+            all_tracks = saavn_res.all_tracks;
+        }
+    }
+
+    // Enrich any missing artwork with official Spotify album covers
+    for t in &mut all_tracks {
+        if t.artwork_url.is_empty() {
+            if let Some(cover) = crate::aggregator::spotify::fetch_spotify_cover_image(&app, &format!("{} {}", t.title, t.artist)).await {
+                t.artwork_url = cover;
+            }
+        }
+    }
+    for t in &mut top_tracks {
+        if t.artwork_url.is_empty() {
+            if let Some(cover) = crate::aggregator::spotify::fetch_spotify_cover_image(&app, &format!("{} {}", t.title, t.artist)).await {
+                t.artwork_url = cover;
+            }
+        }
+    }
+
+    Ok(SaavnArtistDiscography {
+        artist_name: clean_artist.to_string(),
+        avatar_url,
+        top_tracks,
+        all_tracks,
+    })
 }
