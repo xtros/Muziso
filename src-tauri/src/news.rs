@@ -900,11 +900,37 @@ pub async fn fetch_jiosaavn_artist_discography(artist_name: String) -> Result<Sa
     let mut avatar_url = None;
 
     if let Some(artists) = json["artists"]["data"].as_array() {
-        if let Some(first) = artists.first() {
-            artist_id = first["id"].as_str().unwrap_or("").to_string();
-            let img = first["image"].as_str().unwrap_or("").to_string();
-            if !img.is_empty() {
+        for artist in artists {
+            if artist_id.is_empty() {
+                artist_id = artist["id"].as_str().unwrap_or("").to_string();
+            }
+            let img = artist["image"].as_str().unwrap_or("").to_string();
+            if !crate::aggregator::jiosaavn::is_placeholder_image(&img) {
                 avatar_url = Some(img.replace("50x50", "500x500").replace("150x150", "500x500"));
+                break;
+            }
+        }
+    }
+
+    // Fallback 1: Try JioSaavn Artist Search API if autocomplete gave no artist_id
+    if artist_id.is_empty() {
+        let search_url = format!(
+            "https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q={}&_format=json&_marker=0&api_version=4",
+            urlencoding::encode(&artist_name)
+        );
+        if let Ok(resp) = client.get(&search_url).send().await {
+            if let Ok(json) = resp.json::<Value>().await {
+                if let Some(artists) = json["results"].as_array().or_else(|| json["data"].as_array()) {
+                    if let Some(first) = artists.first() {
+                        artist_id = first["id"].as_str().unwrap_or("").to_string();
+                        if avatar_url.is_none() {
+                            let img = first["image"].as_str().unwrap_or("").to_string();
+                            if !crate::aggregator::jiosaavn::is_placeholder_image(&img) {
+                                avatar_url = Some(img.replace("50x50", "500x500").replace("150x150", "500x500"));
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -920,7 +946,9 @@ pub async fn fetch_jiosaavn_artist_discography(artist_name: String) -> Result<Sa
         );
         if let Ok(resp) = client.get(&details_url).send().await {
             if let Ok(details_json) = resp.json::<Value>().await {
-                if let Some(top_songs) = details_json["topSongs"].as_array() {
+                let songs_arr = details_json["topSongs"].as_array()
+                    .or_else(|| details_json["songs"].as_array());
+                if let Some(top_songs) = songs_arr {
                     for item in top_songs {
                         let title = decode(item["title"].as_str().unwrap_or(""));
                         let artist = decode(item["subtitle"].as_str().unwrap_or(artist_name.as_str()));
@@ -958,6 +986,28 @@ pub async fn fetch_jiosaavn_artist_discography(artist_name: String) -> Result<Sa
         }
     }
 
+    // Fallback 2: Direct track search if discography returned fewer than 20 tracks
+    if all_tracks.len() < 20 {
+        if let Ok(search_tracks) = crate::aggregator::jiosaavn::search_jiosaavn_tracks(&artist_name, 0).await {
+            for t in search_tracks {
+                if seen_keys.insert(clean_dedup_key(&t.title, &artist_name)) {
+                    top_tracks.push(t.clone());
+                    all_tracks.push(t);
+                }
+            }
+        }
+    }
+    if all_tracks.len() < 20 {
+        if let Ok(search_tracks_p2) = crate::aggregator::jiosaavn::search_jiosaavn_tracks(&artist_name, 1).await {
+            for t in search_tracks_p2 {
+                if seen_keys.insert(clean_dedup_key(&t.title, &artist_name)) {
+                    top_tracks.push(t.clone());
+                    all_tracks.push(t);
+                }
+            }
+        }
+    }
+
     Ok(SaavnArtistDiscography {
         artist_name,
         avatar_url,
@@ -990,12 +1040,50 @@ pub async fn fetch_artist_top_hits(
         }
     }
 
-    // Fallback to JioSaavn artist discography if Spotify returns empty
-    if all_tracks.is_empty() {
+    // Fallback/Supplement to JioSaavn artist discography if Spotify returns fewer than 20 tracks
+    if all_tracks.len() < 20 {
         if let Ok(saavn_res) = fetch_jiosaavn_artist_discography(clean_artist.to_string()).await {
-            avatar_url = saavn_res.avatar_url;
-            top_tracks = saavn_res.top_tracks;
-            all_tracks = saavn_res.all_tracks;
+            if avatar_url.is_none() {
+                avatar_url = saavn_res.avatar_url;
+            }
+            if all_tracks.is_empty() {
+                top_tracks = saavn_res.top_tracks;
+                all_tracks = saavn_res.all_tracks;
+            } else {
+                let mut seen: HashSet<String> = all_tracks.iter().map(|t| clean_dedup_key(&t.title, clean_artist)).collect();
+                for t in saavn_res.all_tracks {
+                    if seen.insert(clean_dedup_key(&t.title, clean_artist)) {
+                        all_tracks.push(t);
+                    }
+                }
+            }
+        }
+    }
+
+    // Ultimate fallback: direct JioSaavn track searches across multiple pages if still fewer than 20 tracks
+    if all_tracks.len() < 20 {
+        let mut seen: HashSet<String> = all_tracks.iter().map(|t| clean_dedup_key(&t.title, clean_artist)).collect();
+        for page in 0..2 {
+            if let Ok(search_tracks) = crate::aggregator::jiosaavn::search_jiosaavn_tracks(clean_artist, page).await {
+                for t in search_tracks {
+                    if seen.insert(clean_dedup_key(&t.title, clean_artist)) {
+                        if top_tracks.is_empty() {
+                            top_tracks.push(t.clone());
+                        }
+                        all_tracks.push(t);
+                    }
+                }
+            }
+            if all_tracks.len() >= 20 {
+                break;
+            }
+        }
+    }
+
+    // Ensure avatar_url is populated via JioSaavn if Spotify or initial lookup returned no portrait
+    if avatar_url.is_none() || avatar_url.as_ref().map_or(true, |u| crate::aggregator::jiosaavn::is_placeholder_image(u)) {
+        if let Ok(saavn_img) = crate::aggregator::jiosaavn::fetch_jiosaavn_artist_image(clean_artist.to_string()).await {
+            avatar_url = Some(saavn_img);
         }
     }
 

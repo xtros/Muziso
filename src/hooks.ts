@@ -21,7 +21,14 @@ export async function fetchArtistImage(artistName: string): Promise<string | nul
         const spotifyUrl = await invoke<string>('fetch_spotify_artist_image', { artistName });
         if (spotifyUrl) return spotifyUrl;
     } catch (e) {
-        console.warn("Failed to fetch artist image from Spotify", e);
+        console.warn("Failed to fetch artist image from Spotify/JioSaavn backend", e);
+    }
+
+    try {
+        const saavnUrl = await invoke<string>('fetch_jiosaavn_artist_image', { artistName });
+        if (saavnUrl) return saavnUrl;
+    } catch (e) {
+        console.warn("Failed to fetch artist image from JioSaavn backend", e);
     }
 
     try {

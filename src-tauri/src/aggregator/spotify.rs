@@ -206,7 +206,13 @@ pub async fn fetch_spotify_artist_image(artist_name: String) -> Result<String, S
         }
     }
 
-    // Strategy 2: Deezer Public API fallback
+    // Strategy 2: JioSaavn API fallback (high resolution 500x500 regional & global artist portraits)
+    if let Ok(saavn_url) = crate::aggregator::jiosaavn::fetch_jiosaavn_artist_image(clean.to_string()).await {
+        println!("JioSaavn: Found artist image for '{}': {}", clean, saavn_url);
+        return Ok(saavn_url);
+    }
+
+    // Strategy 3: Deezer Public API fallback
     let deezer_url = format!(
         "https://api.deezer.com/search/artist?q={}&limit=5",
         urlencoding::encode(clean)

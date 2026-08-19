@@ -185,6 +185,7 @@ pub fn run() {
             offline::check_liked_cache,
             aggregator::spotify::fetch_spotify_cover,
             aggregator::spotify::fetch_spotify_artist_image,
+            aggregator::jiosaavn::fetch_jiosaavn_artist_image,
             aggregator::spotify::fetch_spotify_artist_discography,
             audio::pre_resolve_track,
             audio::pre_resolve_tracks

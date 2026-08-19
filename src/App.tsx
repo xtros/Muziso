@@ -1897,6 +1897,7 @@ function App() {
   };
 
   const [_isSearchFocused, setIsSearchFocused] = useState(false);
+  const [searchCategoryTab, setSearchCategoryTab] = useState<'all' | 'songs' | 'playlists' | 'artists'>('all');
   const [streamError, setStreamError] = useState<{ message: string, trackTitle?: string, trackArtist?: string, source?: string, previewUrl?: string } | null>(null);
 
   // Repeat & Shuffle state
@@ -4979,34 +4980,250 @@ function App() {
               </motion.div>
             )
             : activeTab === 'browse' ? (
-              <motion.div key="browse" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-8">
-                {!searchQuery && (
-                  <MusicNews
-                    viewMode={viewMode}
-                    setViewMode={setViewMode}
-                    likedTracks={likedTracks}
-                    userProfile={userProfile}
-                    news={trendingNews}
-                    playlists={trendingPlaylists}
-                    loading={trendingNewsLoading}
-                    recentlyPlayed={recentlyPlayed}
-                    onClearRecents={handleClearRecentPlays}
-                    onSelect={(track) => {
-                      const playTrackObj = {
-                        id: track.url || `sp-${track.title} ${track.artist}`,
-                        title: track.title,
-                        artist: track.artist,
-                        artwork_url: track.artwork_url,
-                        source: 'spotify'
-                      };
-                      handleStreamExternalAudio(playTrackObj, 'search');
-                    }}
-                    onStreamTrack={(track) => {
-                      handleStreamExternalAudio(track as any, 'search');
-                    }}
-                    onPlayPlaylist={handleOpenExternalPlaylist}
-                  />
-                )}
+              <motion.div key="browse" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-6">
+                {/* Search Category Filter Pills Bar */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  <button
+                    onClick={() => setSearchCategoryTab('all')}
+                    className={`px-4 py-2 rounded-full text-xs font-black transition-all cursor-pointer flex items-center gap-2 border border-white/10 shrink-0 ${
+                      searchCategoryTab === 'all'
+                        ? 'bg-white text-black border-white shadow-md shadow-white/10 scale-105'
+                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Sparkles size={14} /> All Results
+                  </button>
+                  <button
+                    onClick={() => setSearchCategoryTab('songs')}
+                    className={`px-4 py-2 rounded-full text-xs font-black transition-all cursor-pointer flex items-center gap-2 border border-white/10 shrink-0 ${
+                      searchCategoryTab === 'songs'
+                        ? 'bg-white text-black border-white shadow-md shadow-white/10 scale-105'
+                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Compass size={14} /> Trending Songs ({trendingNews.length})
+                  </button>
+                  <button
+                    onClick={() => setSearchCategoryTab('playlists')}
+                    className={`px-4 py-2 rounded-full text-xs font-black transition-all cursor-pointer flex items-center gap-2 border border-white/10 shrink-0 ${
+                      searchCategoryTab === 'playlists'
+                        ? 'bg-white text-black border-white shadow-md shadow-white/10 scale-105'
+                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <Disc size={14} /> Playlists ({trendingPlaylists.length})
+                  </button>
+                  <button
+                    onClick={() => setSearchCategoryTab('artists')}
+                    className={`px-4 py-2 rounded-full text-xs font-black transition-all cursor-pointer flex items-center gap-2 border border-white/10 shrink-0 ${
+                      searchCategoryTab === 'artists'
+                        ? 'bg-white text-black border-white shadow-md shadow-white/10 scale-105'
+                        : 'bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    <User size={14} /> Artists
+                  </button>
+                </div>
+
+                {/* CATEGORY 1: TRENDING SONGS EXCLUSIVE VIEW */}
+                {searchCategoryTab === 'songs' ? (
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between flex-wrap gap-3 bg-zinc-900/60 p-6 rounded-3xl border border-white/10">
+                      <div className="flex items-center gap-3">
+                        <Compass size={28} className="text-amber-400" />
+                        <div>
+                          <h2 className="text-2xl font-black text-white tracking-tight">Trending Songs</h2>
+                          <p className="text-xs text-zinc-400 font-medium mt-0.5">Top recommended hits tailored to your preferred languages & artists</p>
+                        </div>
+                      </div>
+                      {trendingNews.length > 0 && (
+                        <button
+                          onClick={() => {
+                            const seenKeys = new Set<string>();
+                            const uniqueTracks = trendingNews.filter((t) => {
+                              const key = getSmartDedupKey(t.title, t.artist);
+                              if (seenKeys.has(key)) return false;
+                              seenKeys.add(key);
+                              return true;
+                            });
+                            const formattedList = uniqueTracks.map((t) => {
+                              const trackObj = t as any;
+                              return {
+                                ...t,
+                                id: trackObj.id || t.url,
+                                source: trackObj.source || 'jiosaavn',
+                                stream_url: t.url || trackObj.stream_url
+                              };
+                            });
+                            if (formattedList.length > 0) {
+                              const first = formattedList[0];
+                              handleStreamExternalAudio(first, 'Recommended Songs');
+                              setQueue(formattedList.slice(1));
+                            }
+                          }}
+                          className="px-6 py-2.5 rounded-full bg-white hover:bg-zinc-200 text-black font-extrabold text-xs transition-all shadow-md shadow-white/10 hover:scale-105 active:scale-95 flex items-center gap-2 cursor-pointer"
+                        >
+                          <Play size={14} fill="currentColor" className="ml-0.5" /> Play All Songs
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {(() => {
+                        const targetList = searchQuery && searchResults.length > 0 ? searchResults : trendingNews;
+                        const seenKeys = new Set<string>();
+                        const uniqueTracks = targetList.filter((t: any) => {
+                          const key = getSmartDedupKey(t.title, t.artist);
+                          if (seenKeys.has(key)) return false;
+                          seenKeys.add(key);
+                          return true;
+                        });
+                        return uniqueTracks.map((track: any, idx: number) => {
+                          const recTrack = {
+                            ...track,
+                            id: track.id || track.url,
+                            source: track.source || 'jiosaavn',
+                            stream_url: track.url || track.stream_url
+                          };
+                          const isCurrent = (playerTrack?.id || currentTrackPath) === recTrack.id;
+                          return (
+                            <div
+                              key={(recTrack.id || recTrack.title) + '-songcat-' + idx}
+                              onClick={() => handleStreamExternalAudio(recTrack, 'search')}
+                              onContextMenu={(e) => openContextMenu(e, recTrack)}
+                              className={`group flex items-center gap-3.5 p-3 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-white/10 hover:border-white/20 cursor-pointer transition-all ${isCurrent ? 'bg-white/10 border-white/30' : ''}`}
+                            >
+                              <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-zinc-900 border border-white/10 shadow-md">
+                                {track.artwork_url ? (
+                                  <img src={track.artwork_url} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" alt={track.title} />
+                                ) : (
+                                  <div className="w-full h-full flex items-center justify-center bg-zinc-800">
+                                    <Music size={20} className="text-zinc-500" />
+                                  </div>
+                                )}
+                                <div className={`absolute inset-0 bg-black/50 flex items-center justify-center transition-opacity ${isCurrent && isPlaying ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}>
+                                  {isCurrent && isPlaying ? (
+                                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                  ) : (
+                                    <Play size={16} fill="white" className="text-white ml-0.5" />
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex flex-col min-w-0 flex-1">
+                                <span className="font-bold text-sm text-white truncate group-hover:text-zinc-200">
+                                  {stripExtension(track.title)}
+                                </span>
+                                <ArtistLinks artist={track.artist} onSelectArtist={openArtistPage} className="text-xs text-zinc-400 truncate mt-0.5 font-medium block" />
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                ) : searchCategoryTab === 'playlists' ? (
+                  /* CATEGORY 2: TRENDING PLAYLISTS EXCLUSIVE VIEW */
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between flex-wrap gap-3 bg-zinc-900/60 p-6 rounded-3xl border border-white/10">
+                      <div className="flex items-center gap-3">
+                        <Disc size={28} className="text-cyan-400" />
+                        <div>
+                          <h2 className="text-2xl font-black text-white tracking-tight">Featured Playlists & Albums</h2>
+                          <p className="text-xs text-zinc-400 font-medium mt-0.5">Explore curated music collections, hit playlists, and movie OST albums</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                      {trendingPlaylists.map((playlist, idx) => (
+                        <AlbumCard
+                          key={playlist.id + '-plcat-' + idx}
+                          index={idx}
+                          title={playlist.title}
+                          artist={playlist.subtitle || 'Playlist'}
+                          artworkUrl={playlist.artwork_url}
+                          onClick={() => handleOpenExternalPlaylist(playlist)}
+                          isPlaying={isPlaying && selectedExternalPlaylist?.id === playlist.id}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ) : searchCategoryTab === 'artists' ? (
+                  /* CATEGORY 3: TRENDING ARTISTS EXCLUSIVE VIEW */
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between flex-wrap gap-3 bg-zinc-900/60 p-6 rounded-3xl border border-white/10">
+                      <div className="flex items-center gap-3">
+                        <User size={28} className="text-emerald-400" />
+                        <div>
+                          <h2 className="text-2xl font-black text-white tracking-tight">Popular & Trending Artists</h2>
+                          <p className="text-xs text-zinc-400 font-medium mt-0.5">Click any artist to view their verified official discography</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                      {(() => {
+                        const artistMap = new Map<string, { name: string; artwork?: string }>();
+                        trendingNews.forEach(n => {
+                          if (n.artist) {
+                            const main = n.artist.split(/,|&/)[0].trim();
+                            if (main && !artistMap.has(main.toLowerCase())) {
+                              artistMap.set(main.toLowerCase(), { name: main, artwork: n.artwork_url });
+                            }
+                          }
+                        });
+                        trendingPlaylists.forEach(p => {
+                          if (p.subtitle) {
+                            const main = p.subtitle.split(/,|&/)[0].trim();
+                            if (main && !artistMap.has(main.toLowerCase())) {
+                              artistMap.set(main.toLowerCase(), { name: main, artwork: p.artwork_url });
+                            }
+                          }
+                        });
+                        const artistList = Array.from(artistMap.values());
+                        return artistList.map((artist, idx) => (
+                          <ArtistCard
+                            key={`top-artist-cat-${artist.name}-${idx}`}
+                            index={idx}
+                            name={artist.name}
+                            fallbackArtwork={artist.artwork}
+                            onClick={() => openArtistPage(artist.name)}
+                          />
+                        ));
+                      })()}
+                    </div>
+                  </div>
+                ) : (
+                  /* CATEGORY ALL: STANDARD SEARCH & MUSIC NEWS VIEW */
+                  <>
+                    {!searchQuery && (
+                      <MusicNews
+                        viewMode={viewMode}
+                        setViewMode={setViewMode}
+                        likedTracks={likedTracks}
+                        userProfile={userProfile}
+                        news={trendingNews}
+                        playlists={trendingPlaylists}
+                        loading={trendingNewsLoading}
+                        recentlyPlayed={recentlyPlayed}
+                        onClearRecents={handleClearRecentPlays}
+                        onSelect={(track) => {
+                          const playTrackObj = {
+                            id: track.url || `sp-${track.title} ${track.artist}`,
+                            title: track.title,
+                            artist: track.artist,
+                            artwork_url: track.artwork_url,
+                            source: 'spotify'
+                          };
+                          handleStreamExternalAudio(playTrackObj, 'search');
+                        }}
+                        onStreamTrack={(track) => {
+                          handleStreamExternalAudio(track as any, 'search');
+                        }}
+                        onPlayPlaylist={handleOpenExternalPlaylist}
+                      />
+                    )}
 
                 {searchQuery && (() => {
                   const q = searchQuery.toLowerCase().trim();
@@ -5186,6 +5403,8 @@ function App() {
                     </div>
                   );
                 })()}
+                </>
+                )}
               </motion.div>
             ) : (activeTab === 'artist' && selectedArtistName) ? (
               <ArtistView
@@ -7215,7 +7434,7 @@ function ArtistView({
   const [artistPhoto, setArtistPhoto] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [displayLimit, setDisplayLimit] = useState(30);
+  const [displayLimit, setDisplayLimit] = useState(20);
   const [loadingMore, setLoadingMore] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
 
@@ -7225,14 +7444,23 @@ function ArtistView({
     setImgError(false);
 
     const lowerName = artistName.toLowerCase().trim();
+    const normalizeStr = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
     const strictFilter = (t: AggregatedTrack) => {
       if (!t || !t.artist) return false;
       const a = t.artist.toLowerCase();
       const target = lowerName;
       if (a.includes(target) || target.includes(a)) return true;
-      const parts = a.split(/[,&/|]/).map(p => p.trim());
-      return parts.some(p => p.includes(target) || target.includes(p));
+
+      const aNorm = normalizeStr(t.artist);
+      const targetNorm = normalizeStr(artistName);
+      if (aNorm && targetNorm && (aNorm.includes(targetNorm) || targetNorm.includes(aNorm))) return true;
+
+      const parts = a.split(/[,&/|;]/).map(p => p.trim());
+      if (parts.some(p => p.includes(target) || target.includes(p))) return true;
+
+      const partsNorm = a.split(/[,&/|;]/).map(p => normalizeStr(p)).filter(Boolean);
+      return partsNorm.some(p => p.includes(targetNorm) || targetNorm.includes(p));
     };
 
     invoke<any>('fetch_artist_top_hits', { artistName, source: 'all' })
@@ -7243,17 +7471,28 @@ function ArtistView({
           try {
             const spPhoto = await invoke<string>('fetch_spotify_artist_image', { artistName });
             if (spPhoto && isMounted) photo = spPhoto;
-          } catch {}
+          } catch {
+            try {
+              const saavnPhoto = await invoke<string>('fetch_jiosaavn_artist_image', { artistName });
+              if (saavnPhoto && isMounted) photo = saavnPhoto;
+            } catch {}
+          }
         }
         if (photo) setArtistPhoto(photo);
         let top: AggregatedTrack[] = data?.top_tracks || [];
         let all: AggregatedTrack[] = data?.all_tracks || [];
 
-        top = top.filter(strictFilter);
-        all = all.filter(strictFilter);
+        let filteredTop = top.filter(strictFilter);
+        let filteredAll = all.filter(strictFilter);
+
+        // Fallback to raw returned tracks if strict filter stripped everything
+        if (filteredTop.length === 0 && filteredAll.length === 0) {
+          filteredTop = top;
+          filteredAll = all;
+        }
 
         // Deduplicate top and all into a single allSongs collection by smart version-preserving key
-        const combined = [...top, ...all];
+        const combined = [...filteredTop, ...filteredAll];
         const seen = new Set<string>();
         const uniqueSongs: AggregatedTrack[] = [];
         for (const t of combined) {
@@ -7264,17 +7503,17 @@ function ArtistView({
           }
         }
 
-        // If discography is empty, query for artist songs
+        // If discography is STILL empty, query search_external directly for the artistName
         if (uniqueSongs.length === 0) {
           try {
             const searchResults = await invoke<AggregatedTrack[]>('search_external', {
-              query: `${artistName} official album`,
+              query: artistName,
               source: 'all',
               page: 0
             });
             if (isMounted) {
               const filtered = searchResults.filter(strictFilter);
-              setAllSongs(filtered);
+              setAllSongs(filtered.length > 0 ? filtered : searchResults);
             }
           } catch {}
         } else {
@@ -7285,10 +7524,10 @@ function ArtistView({
       })
       .catch(async () => {
         try {
-          const discogResults = await invoke<AggregatedTrack[]>('search_external', { query: `${artistName} official album`, source: 'all', page: 0 });
+          const discogResults = await invoke<AggregatedTrack[]>('search_external', { query: artistName, source: 'all', page: 0 });
           if (isMounted) {
             const filtered = discogResults.filter(strictFilter);
-            setAllSongs(filtered);
+            setAllSongs(filtered.length > 0 ? filtered : discogResults);
             setLoading(false);
           }
         } catch {
@@ -7300,8 +7539,8 @@ function ArtistView({
   }, [artistName]);
 
   const handleLoadMore = async () => {
-    if (displayLimit + 30 < allSongs.length) {
-      setDisplayLimit(prev => prev + 30);
+    if (displayLimit + 20 < allSongs.length) {
+      setDisplayLimit(prev => prev + 20);
       return;
     }
 
@@ -7309,12 +7548,16 @@ function ArtistView({
     const nextPage = currentPage + 1;
     try {
       const lowerName = artistName.toLowerCase().trim();
+      const normalizeStr = (str: string) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
       const strictFilter = (t: AggregatedTrack) => {
         if (!t || !t.artist) return false;
         const a = t.artist.toLowerCase();
         const target = lowerName.trim();
         if (a.includes(target) || target.includes(a)) return true;
-        const parts = a.split(/[,&/|]/).map(p => p.trim());
+        const aNorm = normalizeStr(t.artist);
+        const targetNorm = normalizeStr(artistName);
+        if (aNorm && targetNorm && (aNorm.includes(targetNorm) || targetNorm.includes(aNorm))) return true;
+        const parts = a.split(/[,&/|;]/).map(p => p.trim());
         return parts.some(p => p.includes(target) || target.includes(p));
       };
 
@@ -7325,15 +7568,16 @@ function ArtistView({
       });
 
       const filtered = newTracks.filter(strictFilter);
-      if (filtered.length > 0) {
+      const tracksToAdd = filtered.length > 0 ? filtered : newTracks;
+      if (tracksToAdd.length > 0) {
         setAllSongs(prev => {
           const existingIds = new Set(prev.map(t => (t.id || t.title).toLowerCase()));
-          const uniqueNew = filtered.filter(t => !existingIds.has((t.id || t.title).toLowerCase()));
+          const uniqueNew = tracksToAdd.filter(t => !existingIds.has((t.id || t.title).toLowerCase()));
           return [...prev, ...uniqueNew];
         });
         setCurrentPage(nextPage);
       }
-      setDisplayLimit(prev => prev + 30);
+      setDisplayLimit(prev => prev + 20);
     } catch (e) {
       console.error("Failed to load more songs for artist:", e);
     } finally {
@@ -7387,7 +7631,16 @@ function ArtistView({
                       setImgError(false);
                     }
                   })
-                  .catch(() => {});
+                  .catch(() => {
+                    invoke<string>('fetch_jiosaavn_artist_image', { artistName })
+                      .then(saavnPhoto => {
+                        if (saavnPhoto) {
+                          setArtistPhoto(saavnPhoto);
+                          setImgError(false);
+                        }
+                      })
+                      .catch(() => {});
+                  });
               }}
             />
           ) : (
@@ -7629,7 +7882,13 @@ function ArtistCard({
       .then((url) => {
         if (active && url) setImgUrl(url);
       })
-      .catch(() => {});
+      .catch(() => {
+        invoke<string>('fetch_jiosaavn_artist_image', { artistName: name })
+          .then((url) => {
+            if (active && url) setImgUrl(url);
+          })
+          .catch(() => {});
+      });
     return () => {
       active = false;
     };
@@ -7646,7 +7905,19 @@ function ArtistCard({
     >
       <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-zinc-900 overflow-hidden relative border-2 border-white/10 group-hover:border-white shadow-xl mb-3 transition-colors duration-300">
         {imgUrl ? (
-          <img src={imgUrl} alt={name} className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out" onError={() => setImgUrl(null)} />
+          <img
+            src={imgUrl}
+            alt={name}
+            className="w-full h-full object-cover group-hover:scale-108 transition-transform duration-500 ease-out"
+            onError={() => {
+              invoke<string>('fetch_jiosaavn_artist_image', { artistName: name })
+                .then(url => {
+                  if (url && url !== imgUrl) setImgUrl(url);
+                  else setImgUrl(null);
+                })
+                .catch(() => setImgUrl(null));
+            }}
+          />
         ) : (
           <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-800 to-zinc-950 text-neutral-400 group-hover:text-white">
             <User size={36} />

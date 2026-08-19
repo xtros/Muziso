@@ -494,3 +494,104 @@ pub async fn search_jiosaavn_tracks(query: &str, page: u32) -> Result<Vec<crate:
 
     Ok(tracks)
 }
+
+pub fn is_placeholder_image(url: &str) -> bool {
+    if url.is_empty() {
+        return true;
+    }
+    let lower = url.to_lowercase();
+    lower.contains("default_artist")
+        || lower.contains("static-assets")
+        || lower.contains("film_camera")
+        || lower.contains("placeholder")
+        || lower.contains("default_avatar")
+        || lower.contains("blank")
+        || lower.contains("artist-default")
+}
+
+#[tauri::command]
+pub async fn fetch_jiosaavn_artist_image(artist_name: String) -> Result<String, String> {
+    let clean = artist_name.trim();
+    if clean.is_empty() {
+        return Err("Empty artist name".to_string());
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(3000))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+        .build()
+        .unwrap_or_default();
+
+    // Strategy 1: Autocomplete API
+    let auto_url = format!(
+        "https://www.jiosaavn.com/api.php?__call=autocomplete.get&query={}&_format=json&_marker=0&ctx=web",
+        encode(clean)
+    );
+
+    if let Ok(resp) = client.get(&auto_url).send().await {
+        if let Ok(json) = resp.json::<Value>().await {
+            if let Some(artists) = json["artists"]["data"].as_array() {
+                for item in artists {
+                    let cand_name = item["name"].as_str().unwrap_or("");
+                    let raw_img = item["image"].as_str().unwrap_or("");
+                    if !is_placeholder_image(raw_img) {
+                        let hd_img = raw_img.replace("150x150", "500x500").replace("50x50", "500x500");
+                        if crate::aggregator::search::is_matching_artist(cand_name, clean) || cand_name.to_lowercase().contains(&clean.to_lowercase()) || clean.to_lowercase().contains(&cand_name.to_lowercase()) {
+                            println!("JioSaavn: Found artist image for '{}' via autocomplete: {}", clean, hd_img);
+                            return Ok(hd_img);
+                        }
+                    }
+                }
+                // Fallback: If no strict name match but first item has valid image
+                if let Some(first) = artists.first() {
+                    let raw_img = first["image"].as_str().unwrap_or("");
+                    if !is_placeholder_image(raw_img) {
+                        let hd_img = raw_img.replace("150x150", "500x500").replace("50x50", "500x500");
+                        println!("JioSaavn: Found first candidate artist image for '{}': {}", clean, hd_img);
+                        return Ok(hd_img);
+                    }
+                }
+            }
+        }
+    }
+
+    // Strategy 2: JioSaavn Artist Search API
+    let search_url = format!(
+        "https://www.jiosaavn.com/api.php?__call=search.getArtistResults&q={}&_format=json&_marker=0&api_version=4",
+        encode(clean)
+    );
+
+    if let Ok(resp) = client.get(&search_url).send().await {
+        if let Ok(json) = resp.json::<Value>().await {
+            let results = json["results"].as_array().or_else(|| json["data"].as_array());
+            if let Some(artists) = results {
+                for item in artists {
+                    let cand_name = item["name"].as_str().unwrap_or("");
+                    let raw_img = item["image"].as_str().unwrap_or("");
+                    if !is_placeholder_image(raw_img) {
+                        let hd_img = raw_img.replace("150x150", "500x500").replace("50x50", "500x500");
+                        if crate::aggregator::search::is_matching_artist(cand_name, clean) || cand_name.to_lowercase().contains(&clean.to_lowercase()) {
+                            println!("JioSaavn: Found artist image for '{}' via search: {}", clean, hd_img);
+                            return Ok(hd_img);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Strategy 3: Track search fallback (Extract high-res artwork from artist's top song)
+    if let Ok(tracks) = search_jiosaavn_tracks(clean, 0).await {
+        for t in tracks {
+            if !t.artwork_url.is_empty() && !is_placeholder_image(&t.artwork_url) {
+                if crate::aggregator::search::is_matching_artist(&t.artist, clean) || t.artist.to_lowercase().contains(&clean.to_lowercase()) {
+                    println!("JioSaavn: Using top song artwork as artist fallback for '{}': {}", clean, t.artwork_url);
+                    return Ok(t.artwork_url);
+                }
+            }
+        }
+    }
+
+    Err(format!("No JioSaavn artist image found for '{}'", clean))
+}
+
