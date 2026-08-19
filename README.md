@@ -1,11 +1,11 @@
 # 🎵 Muziso
 
 <p align="center">
-  <img src="https://i.postimg.cc/yYvXBWK5/Muziso.png" alt="Muziso Showcase" width="100%" />
+  <img src="assets/dashboard.png" alt="Muziso Dashboard" width="70%" />
 </p>
 
 <p align="center">
-  <a href="https://xtros.github.io/Muziso/"><img src="https://img.shields.io/badge/Documentation-GitHub%20Pages-ccff00?style=for-the-badge&logo=githubpages&logoColor=black" alt="Documentation Site" /></a>
+  <a href="https://xtros.github.io/Muziso-Docs/"><img src="https://img.shields.io/badge/Documentation-GitHub%20Pages-ccff00?style=for-the-badge&logo=githubpages&logoColor=black" alt="Documentation Site" /></a>
   <a href="https://github.com/xtros/Muziso/releases"><img src="https://img.shields.io/github/v/release/xtros/Muziso?color=ccff00&label=Release%20v0.1.8&style=for-the-badge" alt="Latest Release v0.1.8" /></a>
   <a href="https://github.com/xtros/Muziso/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-ccff00?style=for-the-badge" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-181825?style=for-the-badge&logo=github" alt="Platforms" />
@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <b>Muziso</b> is a premium, dark-themed, glassmorphic desktop music player built for modern listeners. Powered by a high-performance <b>React 19 (TypeScript)</b> + <b>Rust (Tauri v2)</b> engine, Muziso combines sub-30ms 320 kbps JioSaavn direct streaming, smart version-preserving deduplication, guaranteed official album artwork, local library playback, and offline caching.
+  <b>Muziso</b> is a premium desktop music player built for modern listeners. Powered by a high-performance <b>React 19 (TypeScript)</b> + <b>Rust (Tauri v2)</b> engine, Muziso combines sub-30ms 320 kbps JioSaavn direct streaming, smart version-preserving deduplication, local library playback, and offline caching.
 </p>
 
 <p align="center">
@@ -43,9 +43,61 @@
 - 🎶 **Autoplay Queue & Recommended "Play All"**: View upcoming autoplay recommendations inside the Play Queue drawer and start playing all recommended tracks with 1 click.
 - 🎧 **Hybrid Audio Engine**: Play local music collections (`.mp3`, `.m4a`, `.wav`, `.opus`, `.flac`) alongside dynamic online streams.
 - 📥 **Offline Download & Library Management**: Save tracks locally for immediate offline playback with custom metadata and artwork indexing.
-- 🎨 **Glassmorphic Cyber-Minimal UI**: High-fidelity dark mode with signature neon branding (`#ccff00`), smooth Framer Motion transitions, custom modal overlays, and responsive routing resets.
+- 🎨 **Cyber-Minimal UI**: High-fidelity dark mode with signature neon branding (`#ccff00`), smooth Framer Motion transitions, custom modal overlays, and responsive routing resets.
 
 ---
+
+
+---
+
+
+---
+
+## 🎧 Immersive Fullscreen Audio Player
+
+<p align="center">
+  <img src="assets/player.png" alt="Muziso Audio Player" width="70%" />
+</p>
+
+- 🌌 **Ambient Dynamic Artwork Blur**: Real-time ambient background glow matching the colors of the active track artwork.
+- 💿 **3D Vinyl Record Animation**: Interactive spinning vinyl disc popping out behind high-res cover art.
+- 🎛️ **Full Playback Controls**: Scrubber timeline, volume controller, shuffle/repeat toggles, queue drawer, and history shortcuts.
+
+
+---
+
+
+---
+
+## 👤 Account Profile & Listening Statistics
+
+<p align="center">
+  <img src="assets/profile.png" alt="Muziso Account Profile" width="70%" />
+</p>
+
+- 🛡️ **Account & Avatar Customization**: Custom user profile picture, avatar uploader, and active membership status badge.
+- 📊 **Real-time Listening Statistics**: Live counters tracking saved recent tracks, total liked songs, and active account verification.
+- 🔑 **Secure Authentication & Management**: Instant 1-click Sign Out, profile editing, and local session management.
+
+## 🎚️ 10-Band Graphic Equalizer & Studio DSP Processing
+
+<p align="center">
+  <img src="assets/equalizer.png" alt="Muziso Graphic Equalizer" width="70%" />
+</p>
+
+- 🎛️ **10-Band Precision Control**: Fine-tune frequencies from 31Hz (Sub Bass) to 16kHz (Air) with real-time (+12 dB / -24 dB) gain adjustments.
+- 📊 **Real-time Frequency Response Curve**: Live visual feedback graph illustrating your acoustic output curve.
+- 🎚️ **Built-in Studio Presets**: 1-click preset switching including `Flat`, `Bass Boost`, `Treble Boost`, `Electronic`, `Rock`, `Pop`, `Vocal`, `Classical`, and `Jazz`.
+
+## 📂 Your Library & Custom Playlists
+
+<p align="center">
+  <img src="assets/library.png" alt="Muziso Your Library" width="70%" />
+</p>
+
+- 📁 **Local Music Import**: Import local music folders (`.mp3`, `.m4a`, `.flac`, `.wav`, `.opus`) with automatic tag indexing.
+- ❤️ **Liked Songs**: Instant 1-click favorite song bookmarking saved directly to your local database.
+- ➕ **Custom Playlists**: Create, reorder, and manage custom playlists with personalized covers.
 
 ## ⚡ Download & Installation
 
