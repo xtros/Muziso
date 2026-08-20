@@ -1,3 +1,7 @@
+!macro customInit
+  nsExec::Exec `taskkill /F /IM Muziso.exe`
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   SetOutPath "$INSTDIR"
   DetailPrint "Relocating GStreamer DLLs to application root..."
@@ -15,8 +19,11 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec `taskkill /F /IM Muziso.exe`
+  Sleep 500
   Delete "$INSTDIR\*.dll"
 !macroend
+
 
 
 
