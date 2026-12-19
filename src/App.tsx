@@ -129,14 +129,16 @@ const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, pl
     }
   }, [activeLyricIndex, parsedLyrics.length]);
 
+  const hasLyrics = parsedLyrics.length > 0 || hasPlainLyrics;
+
   return (
     <div
-      className="lyrics-container no-scrollbar py-[45vh] px-6 md:px-14 overflow-y-auto scroll-smooth group/lyrics relative h-full select-none"
+      className={`lyrics-container no-scrollbar px-6 overflow-y-auto scroll-smooth group/lyrics relative h-full select-none ${hasLyrics ? 'md:px-14 py-[45vh]' : ''}`}
       id="lyrics-scroll-root"
-      style={{
+      style={hasLyrics ? {
         maskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)",
         WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%)"
-      }}
+      } : undefined}
     >
 
 
@@ -182,8 +184,8 @@ const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, pl
           ))}
         </div>
       ) : (
-        <div className="h-full min-h-[50vh] flex flex-col items-center justify-center px-6 relative">
-          <div className="relative z-10 flex flex-col items-center gap-6 p-10 bg-black/30 border border-white/10 rounded-3xl backdrop-blur-2xl shadow-2xl transition-all hover:border-white/20 text-center">
+        <div className="min-h-full flex flex-col items-center justify-center py-4 relative">
+          <div className="relative z-10 flex flex-col items-center gap-5 p-6 lg:p-10 bg-black/30 border border-white/10 rounded-3xl backdrop-blur-2xl shadow-2xl text-center">
             <div className="relative p-5 bg-white/10 rounded-2xl border border-white/15 shadow-inner">
               <Music size={48} className="text-white/60" />
               <Sparkles size={22} className="absolute -top-2 -right-2 text-[var(--theme-accent,#ffffff)] animate-pulse opacity-90" />
@@ -191,12 +193,24 @@ const LyricsDisplay = memo(({ parsedLyrics, activeLyricIndex, hasPlainLyrics, pl
             
             <div className="flex flex-col gap-2 text-center">
               <h3 className="text-xl md:text-2xl font-display font-black text-white tracking-tight">
-                Sing Along & Enjoy
+                No lyrics found
               </h3>
               <p className="text-sm text-white/60 max-w-[260px] leading-relaxed font-medium">
-                No synced lyrics found for this song yet. You can upload an .lrc file using the top button!
+                {onUploadLyrics
+                  ? "Choose an LRC, SRT, VTT or text file for this song."
+                  : "Add this song to Liked Songs to import lyrics."}
               </p>
             </div>
+            {onUploadLyrics && (
+              <button
+                type="button"
+                onClick={onUploadLyrics}
+                className="inline-flex items-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-zinc-950 hover:bg-zinc-200 focus-visible:ring-2 focus-visible:ring-[#ccff00] focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+              >
+                <FolderOpen size={16} aria-hidden="true" />
+                Import lyrics
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1236,9 +1250,9 @@ function App() {
     return saved ? JSON.parse(saved) : false;
   });
 
-  const { tracks, isScanning, scanDirectory } = useLibrary();
+  const { tracks, isScanning, scanDirectory, loadCachedTracks } = useLibrary();
   const { results: searchResults, isLoading: isSearching, isLoadingMore, hasMore, search: performSearch, loadMore } = useAggregatorSearch();
-  const { likedTracks, isLiking, toggleLike } = useLikedLibrary();
+  const { likedTracks, isLiking, toggleLike, loadLikedTracks } = useLikedLibrary();
 
   const handleNextTrackRef = useRef<(() => void) | null>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
@@ -1515,8 +1529,7 @@ function App() {
   const [isFetchingAutoplay, setIsFetchingAutoplay] = useState<boolean>(false);
   const playedAutoplayIdsRef = useRef<Set<string>>(new Set());
   const [lyricsOffsetMs, setLyricsOffsetMs] = useState(0);
-  const [lyricsData, setLyricsData] = useState<LyricsData | null>(null);
-  const [parsedLyrics, setParsedLyrics] = useState<{ timeMs: number, text: string }[]>([]);
+  const [fetchedLyrics, setFetchedLyrics] = useState<LyricsData | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [customPrompt, setCustomPrompt] = useState<{
     isOpen: boolean;
@@ -3264,8 +3277,26 @@ function App() {
   onPrevRef.current = handlePrevTrack;
   onTogglePlayRef.current = () => togglePause();
 
+  const savedTrack = currentTrack ?? likedTracks.find(track => track.id === playerTrack?.id);
+  const savedLyrics = savedTrack?.local_lyrics || playerTrack?.local_lyrics;
+
+  const { lyricsData, parsedLyrics } = useMemo(() => {
+    if (savedLyrics) {
+      const lines = parseLrc(savedLyrics);
+      const lyricsData: LyricsData = lines.length ? { syncedLyrics: savedLyrics } : { plainLyrics: savedLyrics };
+
+      return { lyricsData, parsedLyrics: lines };
+    }
+
+    return {
+      lyricsData: fetchedLyrics,
+      parsedLyrics: fetchedLyrics?.syncedLyrics ? parseLrc(fetchedLyrics.syncedLyrics) : [],
+    };
+  }, [savedLyrics, fetchedLyrics]);
+
   const handleUploadLyrics = async () => {
-    if (!playerTrack) return;
+    if (!savedTrack) return;
+
     try {
       const selected = await open({
         multiple: false,
@@ -3275,43 +3306,32 @@ function App() {
         }]
       });
 
-      if (selected && typeof selected === 'string') {
-        const content = await invoke<string>('read_text_file', { path: selected });
+      if (!selected) return;
 
-        // Update backend
-        await invoke('update_track_lyrics', {
-          trackId: playerTrack.id || '',
-          filepath: playerTrack.filepath || null,
-          lyrics: content
-        });
+      const lyrics = await invoke<string>('read_text_file', { path: selected });
 
-        // Process for immediate UI update
-        let finalLyrics = content;
-        if (content.includes('-->')) {
-          finalLyrics = await invoke<string>('convert_srt_vtt_to_lrc', { content });
-        }
+      if (!lyrics.trim()) throw new Error("Empty lyrics file");
 
-        const isSynced = finalLyrics.trim().startsWith('[');
-        if (isSynced) {
-          setParsedLyrics(parseLrc(finalLyrics));
-          setLyricsData({ syncedLyrics: finalLyrics });
-        } else {
-          setParsedLyrics([]);
-          setLyricsData({ plainLyrics: finalLyrics });
-        }
+      await invoke('update_track_lyrics', {
+        trackId: savedTrack.id || '',
+        filepath: currentTrack?.filepath ?? null,
+        lyrics
+      });
 
-        // Update the current playerTrack object in memory so it reflects the change if we re-render
-        if (playerTrack) {
-          (playerTrack as any).local_lyrics = finalLyrics;
-        }
-      }
+      // The backend converts subtitles. Playback may have advanced while the dialog was open.
+      if (currentTrack) await loadCachedTracks();
+      else await loadLikedTracks();
     } catch (e) {
       console.error("Failed to upload lyrics:", e);
+      setPrankToast("Could not import lyrics. Please try again.");
+      setTimeout(() => setPrankToast(null), 3000);
     }
   };
 
   useEffect(() => {
     let stale = false;
+    setFetchedLyrics(null);
+
     if (playerTrack) {
       // Set initial/cached artwork immediately
       setCoverArt(playerTrack.artwork_url || `https://picsum.photos/seed/${playerTrack.title}/200`);
@@ -3344,7 +3364,7 @@ function App() {
 
       fetchLyrics(playerTrack.title, playerTrack.artist, playerTrack.album, durationMs || playerTrack.duration_ms, spotifyId).then(data => {
         if (stale) return; // Track changed while fetching — discard stale result
-        setLyricsData(data);
+        setFetchedLyrics(data);
         // Restore per-track lyrics offset (or default to 0)
         const trackKey = playerTrack.id || playerTrack.filepath || currentTrackPath;
         let savedOffset = 0;
@@ -3355,21 +3375,9 @@ function App() {
           } catch { }
         }
         setLyricsOffsetMs(savedOffset);
-
-        const localIsSynced = playerTrack.local_lyrics && playerTrack.local_lyrics.trim().startsWith('[');
-
-        if (localIsSynced && playerTrack.local_lyrics) {
-          setParsedLyrics(parseLrc(playerTrack.local_lyrics));
-        } else if (data && data.syncedLyrics) {
-          setParsedLyrics(parseLrc(data.syncedLyrics));
-        } else {
-          setParsedLyrics([]);
-        }
       });
     } else {
       setCoverArt(null);
-      setLyricsData(null);
-      setParsedLyrics([]);
     }
     return () => { stale = true; };
   }, [playerTrack?.id, playerTrack?.filepath, currentTrackPath, fetchAutoplayRecommendations]);
@@ -3702,8 +3710,7 @@ function App() {
     }
   };
 
-  const isLocalSynced = playerTrack?.local_lyrics && playerTrack.local_lyrics.trim().startsWith('[');
-  const rawPlainLyrics = (playerTrack?.local_lyrics && !isLocalSynced) ? playerTrack.local_lyrics : lyricsData?.plainLyrics;
+  const rawPlainLyrics = lyricsData?.plainLyrics;
   
   // Genius scraper sometimes returns just "1 ContributorXXX Lyrics" when it can't find real lyrics
   const isJunkLyrics = rawPlainLyrics && rawPlainLyrics.split('\n').filter(l => l.trim().length > 0).length <= 1 && rawPlainLyrics.match(/\d+\s*Contributor.*Lyrics/i);
@@ -6310,9 +6317,6 @@ function App() {
       {/* Expanded Player Overlay */}
       <AnimatePresence>
         {isExpanded && playerTrack && (() => {
-          const hasLyrics = parsedLyrics.length > 0 || (hasPlainLyrics && !!plainLyricsText);
-          const isLyricsVisible = showLyricsOverlay && hasLyrics;
-
           return (
             <motion.div
               initial={{ y: "100%" }}
@@ -6413,13 +6417,8 @@ function App() {
                     </AnimatePresence>
                   </div>
                   <button
-                    onClick={() => {
-                      if (!hasLyrics && !showLyricsOverlay) {
-                        setPrankToast("No synced lyrics available for this track");
-                        setTimeout(() => setPrankToast(null), 2500);
-                      }
-                      setShowLyricsOverlay(!showLyricsOverlay);
-                    }}
+                    onClick={() => setShowLyricsOverlay(visible => !visible)}
+                    aria-pressed={showLyricsOverlay}
                     className={`p-3 rounded-full transition-all backdrop-blur-xl shadow-lg cursor-pointer ${showLyricsOverlay ? 'bg-white text-black shadow-[0_0_20px_rgba(255,255,255,0.4)] scale-105' : 'bg-white/10 hover:bg-white/20 text-white'}`}
                     title={showLyricsOverlay ? 'Hide Lyrics' : 'Show Lyrics'}
                   >
@@ -6437,7 +6436,7 @@ function App() {
 
               {/* Main Immersive Stage Content */}
               <div className="flex-1 w-full max-w-[1500px] mx-auto z-10 px-6 md:px-12 pb-16 pt-2 md:pt-4 flex items-center justify-center overflow-hidden">
-                {isLyricsVisible ? (
+                {showLyricsOverlay ? (
                   /* Mode A: Split Karaoke Lyrics Stage */
                   <div className="flex flex-col md:flex-row w-full h-full items-center justify-between gap-8 md:gap-12">
                     {/* Left Column: Artwork & Compact Player */}
@@ -6557,7 +6556,7 @@ function App() {
                         plainLyricsText={plainLyricsText}
                         lyricsOffsetMs={lyricsOffsetMs}
                         onOffsetChange={handleLyricsOffsetChange}
-                        onUploadLyrics={handleUploadLyrics}
+                        onUploadLyrics={savedTrack ? handleUploadLyrics : undefined}
                         onSeekLine={(timeMs) => seek(timeMs)}
                       />
                     </div>
