@@ -3544,16 +3544,19 @@ function App() {
         navigator.mediaSession.setActionHandler('previoustrack', () => handlePrevTrack());
         navigator.mediaSession.setActionHandler('nexttrack', () => handleNextTrack());
 
-        navigator.mediaSession.setActionHandler('seekto', (details) => {
-          if (details.seekTime !== undefined) {
-            seek(details.seekTime * 1000);
-          }
+        const seekFromSession = (ms: number) => {
+          const end = durationMs > 0 ? durationMs : playerTrack?.duration_ms;
+          if (!Number.isFinite(ms)) return;
+          seek(Math.round(Math.max(0, end && end > 0 ? Math.min(end, ms) : ms)));
+        };
+        navigator.mediaSession.setActionHandler('seekto', ({ seekTime }) => {
+          if (seekTime !== undefined) seekFromSession(seekTime * 1000);
         });
-        navigator.mediaSession.setActionHandler('seekbackward', () => {
-          seek(Math.max(0, positionMs - 10000));
+        navigator.mediaSession.setActionHandler('seekbackward', ({ seekOffset = 10 }) => {
+          seekFromSession(positionMs - seekOffset * 1000);
         });
-        navigator.mediaSession.setActionHandler('seekforward', () => {
-          seek(Math.min(durationMs || 0, positionMs + 10000));
+        navigator.mediaSession.setActionHandler('seekforward', ({ seekOffset = 10 }) => {
+          seekFromSession(positionMs + seekOffset * 1000);
         });
 
         navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
