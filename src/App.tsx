@@ -61,9 +61,66 @@ const stripExtension = (title: string) => {
   return title.replace(/\.(mp3|flac|wav|m4a|ogg)$/i, '');
 };
 
-const ProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: number, durationMs: number | undefined, onSeek: (e: React.MouseEvent<HTMLDivElement>) => void }) => {
+interface ProgressBarProps {
+  positionMs: number;
+  durationMs: number | undefined;
+  onSeek: (targetMs: number) => void;
+}
+
+function seekSliderProps(
+  positionMs: number,
+  durationMs: number,
+  onSeek: ProgressBarProps["onSeek"],
+): React.HTMLAttributes<HTMLDivElement> {
+  const end = Math.floor(durationMs);
+  const enabled = end > 0;
+  const position = Math.max(0, Math.min(Math.floor(positionMs), end));
+  return {
+    role: "slider",
+    tabIndex: enabled ? 0 : -1,
+    "aria-label": "Seek track",
+    "aria-disabled": !enabled,
+    "aria-valuemin": 0,
+    "aria-valuemax": end,
+    "aria-valuenow": position,
+    "aria-valuetext": enabled ? `${formatTime(position)} of ${formatTime(durationMs)}` : "Duration unknown",
+    onClick(e) {
+      if (!enabled) return;
+      const { left, width } = e.currentTarget.getBoundingClientRect();
+      if (width <= 0) return;
+      const fraction = Math.max(0, Math.min(1, (e.clientX - left) / width));
+      onSeek(Math.floor(fraction * durationMs));
+    },
+    onKeyDown(e) {
+      if (!enabled || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const stepMs = 5000;
+      let targetMs: number;
+      switch (e.key) {
+        case "ArrowLeft":
+        case "ArrowDown":
+          targetMs = Math.max(0, position - stepMs);
+          break;
+        case "ArrowRight":
+        case "ArrowUp":
+          targetMs = Math.min(end, position + stepMs);
+          break;
+        case "Home":
+          targetMs = 0;
+          break;
+        case "End":
+          targetMs = end;
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+      onSeek(targetMs);
+    },
+  };
+}
+
+const ProgressBar = memo(({ positionMs, durationMs, onSeek }: ProgressBarProps) => {
   const targetDuration = (durationMs && durationMs > 0) ? durationMs : 0;
-  const realDuration = targetDuration > 0 ? Math.max(targetDuration, positionMs) : 0;
   // Cap playing percentage at 99% so bar never shows completed until track actually ends
   const percentage = targetDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / targetDuration)) : 0;
   return (
@@ -73,13 +130,7 @@ const ProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: numb
       </span>
       <div
         className="h-2 flex-1 bg-zinc-800/80 border border-white/10 rounded-full overflow-hidden shrink-0 group cursor-pointer relative shadow-inner"
-        onClick={onSeek}
-        role="slider"
-        tabIndex={0}
-        aria-label="Seek track"
-        aria-valuemin={0}
-        aria-valuemax={realDuration || 100}
-        aria-valuenow={positionMs}
+        {...seekSliderProps(positionMs, targetDuration, onSeek)}
       >
         <div
           className="absolute inset-y-0 left-0 bg-gradient-to-r w-full origin-left from-zinc-200 via-white to-zinc-300 shadow-[0_0_15px_rgba(255,255,255,0.6)] transition-transform duration-300 ease-linear"
@@ -93,22 +144,15 @@ const ProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: numb
   );
 });
 
-const ExpandedProgressBar = memo(({ positionMs, durationMs, onSeek }: { positionMs: number, durationMs: number | undefined, onSeek: (e: React.MouseEvent<HTMLDivElement>) => void }) => {
+const ExpandedProgressBar = memo(({ positionMs, durationMs, onSeek }: ProgressBarProps) => {
   const targetDuration = (durationMs && durationMs > 0) ? durationMs : 0;
-  const realDuration = targetDuration > 0 ? Math.max(targetDuration, positionMs) : 0;
   const percentage = targetDuration > 0 ? Math.min(0.99, Math.max(0, positionMs / targetDuration)) : 0;
   return (
     <div className="w-full flex items-center gap-3">
       <span className="text-xs text-white font-sans tabular-nums">{formatTime(positionMs)}</span>
       <div
         className="h-2.5 flex-1 bg-zinc-800/80 border border-white/10 rounded-full overflow-hidden shrink-0 group relative shadow-inner cursor-pointer"
-        onClick={onSeek}
-        role="slider"
-        tabIndex={0}
-        aria-label="Seek track"
-        aria-valuemin={0}
-        aria-valuemax={realDuration || 100}
-        aria-valuenow={positionMs}
+        {...seekSliderProps(positionMs, targetDuration, onSeek)}
       >
         <div className="absolute inset-y-0 left-0 bg-gradient-to-r w-full origin-left from-zinc-200 via-white to-zinc-300 shadow-[0_0_20px_rgba(255,255,255,0.8)] transition-transform duration-300 ease-linear" style={{ transform: `scaleX(${percentage})` }} />
       </div>
@@ -3681,12 +3725,8 @@ function App() {
     return () => clearInterval(interval);
   }, [videoMode, isExpanded, playerTrack?.id, isPlaying]);
 
-  const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleSeek = (targetMs: number) => {
     if (!playerTrack) return;
-    const bounds = e.currentTarget.getBoundingClientRect();
-    const percent = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width));
-    const targetDur = (durationMs && durationMs > 0) ? durationMs : (playerTrack.duration_ms || 0);
-    const targetMs = Math.floor(percent * targetDur);
     seek(targetMs);
     // Force video resync after seek
     ytLastSyncRef.current = -999;
