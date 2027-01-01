@@ -1701,11 +1701,12 @@ function App() {
   // Full Navigation History Stack for Back (<) and Forward (>) header buttons
   const [navHistory, setNavHistory] = useState<Array<{
     tab: 'listen' | 'browse' | 'library' | 'settings' | 'liked' | 'premium' | 'account' | 'playlists_list' | 'playlist' | 'external_playlist' | 'artist' | '404';
+    selectedArtistName: string | null;
     selectedPlaylistId?: string | null;
     selectedExternalPlaylist?: NewsPlaylist | null;
     externalPlaylistTracks?: any[];
   }>>([
-    { tab: 'listen', selectedPlaylistId: null, selectedExternalPlaylist: null, externalPlaylistTracks: [] }
+    { tab: 'listen', selectedArtistName: null, selectedPlaylistId: null, selectedExternalPlaylist: null, externalPlaylistTracks: [] }
   ]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
   const isNavigatingHistory = useRef<boolean>(false);
@@ -1715,6 +1716,7 @@ function App() {
 
     const currentState = {
       tab: activeTab,
+      selectedArtistName: activeTab === 'artist' ? selectedArtistName : null,
       selectedPlaylistId,
       selectedExternalPlaylist,
       externalPlaylistTracks
@@ -1725,6 +1727,7 @@ function App() {
       if (
         currentAtPos &&
         currentAtPos.tab === currentState.tab &&
+        currentAtPos.selectedArtistName === currentState.selectedArtistName &&
         currentAtPos.selectedPlaylistId === currentState.selectedPlaylistId &&
         currentAtPos.selectedExternalPlaylist?.id === currentState.selectedExternalPlaylist?.id
       ) {
@@ -1734,7 +1737,7 @@ function App() {
       setHistoryIndex(updated.length - 1);
       return updated;
     });
-  }, [activeTab, selectedPlaylistId, selectedExternalPlaylist]);
+  }, [activeTab, selectedArtistName, selectedPlaylistId, selectedExternalPlaylist]);
 
   // Automatically clear search query when leaving the search page ('browse')
   useEffect(() => {
@@ -1755,6 +1758,7 @@ function App() {
     isNavigatingHistory.current = true;
     setHistoryIndex(targetIdx);
     setActiveTab(targetState.tab);
+    setSelectedArtistName(targetState.selectedArtistName);
     if (targetState.selectedPlaylistId !== undefined) {
       setSelectedPlaylistId(targetState.selectedPlaylistId);
     }
@@ -1779,6 +1783,7 @@ function App() {
     isNavigatingHistory.current = true;
     setHistoryIndex(targetIdx);
     setActiveTab(targetState.tab);
+    setSelectedArtistName(targetState.selectedArtistName);
     if (targetState.selectedPlaylistId !== undefined) {
       setSelectedPlaylistId(targetState.selectedPlaylistId);
     }
